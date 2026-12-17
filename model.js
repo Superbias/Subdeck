@@ -227,22 +227,164 @@ export function dynamicMembers(group) {
   )
 }
 
-// Work on a clone so a failed YAML edit cannot partially unlink the node.
-export function withoutNode(doc, data, index) {
-  const next = doc.clone()
+// Build the preview and the actual edits together. Arrays are edited back to front.
+export function nodeRemoval(data, index) {
   const name = data.proxies[index].name
-  for (const [i, group] of (data['proxy-groups'] || []).entries()) {
-    if (!group.proxies?.includes(name)) continue
-    const path = ['proxy-groups', i, 'proxies']
-    if (isAlias(next.getIn(path))) {
-      next.setIn(path, next.createNode(group.proxies.filter((n) => n !== name)))
-      continue
-    }
-    for (let j = group.proxies.length - 1; j >= 0; j--) {
-      if (group.proxies[j] === name) next.deleteIn([...path, j])
+  const edits = [],
+    groups = [],
+    empty = [],
+    detached = [],
+    rules = [],
+    legs = [],
+    noLegs = []
+  const remove = (path) => edits.push({ path })
+  const set = (path, value) => edits.push({ path, value })
+  function detach(
+    row,
+    path,
+    fields = ['proxy', 'dialer-proxy', 'leg1-fallback'],
+  ) {
+    for (const key of fields)
+      if (row?.[key] === name) {
+        remove([...path, key])
+        detached.push(path.join('.') + '.' + key)
+      }
+  }
+  function members(row, path) {
+    if (!Array.isArray(row.proxies)) return
+    for (let i = row.proxies.length - 1; i >= 0; i--)
+      if (row.proxies[i] === name) remove([...path, 'proxies', i])
+  }
+  for (const key of ['proxy-groups', 'proxies', 'listeners', 'tunnels']) {
+    if (!Array.isArray(data[key])) continue
+    data[key].forEach((row, i) => {
+      if (key === 'proxies' && i === index) return
+      const path = [key, i]
+      if (key === 'tunnels' && typeof row === 'string') {
+        const parts = row.split(',')
+        if (parts.length === 4 && parts[3].trim() === name) {
+          set(path, parts.slice(0, 3).join(','))
+          detached.push('tunnels.' + i)
+        }
+        return
+      }
+      if (!row) return
+      detach(row, path)
+      if (Array.isArray(row.proxies) && row.proxies.includes(name)) {
+        members(row, path)
+        if (key === 'proxy-groups') {
+          groups.push(row.name)
+          if (!dynamicMembers(row) && row.proxies.every((n) => n === name))
+            empty.push(row.name)
+        } else detached.push(path.join('.') + '.proxies')
+      }
+      if (!Array.isArray(row.legs)) return
+      const removed = []
+      for (let j = row.legs.length - 1; j >= 0; j--) {
+        const leg = row.legs[j]
+        if (leg !== name && leg?.proxy !== name) continue
+        removed.push(j)
+        remove([...path, 'legs', j])
+        if (
+          Array.isArray(row['bandwidth-mbps']) &&
+          row['bandwidth-mbps'].length > j
+        )
+          remove([...path, 'bandwidth-mbps', j])
+      }
+      if (!removed.length) return
+      legs.push(row.name)
+      const left = row.legs.length - removed.length
+      if (!left) noLegs.push(row.name)
+      if (left < 2 && row['leg1-fallback'] && row['leg1-fallback'] !== name) {
+        remove([...path, 'leg1-fallback'])
+        detached.push(row.name + ' · leg1-fallback')
+      }
+      const pref = row['startup-preferred-leg']
+      if (removed.includes(pref)) {
+        remove([...path, 'startup-preferred-leg'])
+        if (row['startup-policy'] === 'preferred')
+          remove([...path, 'startup-policy'])
+      } else if (Number.isInteger(pref) && removed.some((j) => j < pref)) {
+        set(
+          [...path, 'startup-preferred-leg'],
+          pref - removed.filter((j) => j < pref).length,
+        )
+      }
+    })
+  }
+  for (const key of ['proxy-providers', 'rule-providers']) {
+    for (const [id, row] of Object.entries(data[key] || {})) {
+      detach(row, [key, id])
+      if (key === 'proxy-providers')
+        detach(row?.override, [key, id, 'override'], ['dialer-proxy'])
     }
   }
-  next.deleteIn(['proxies', index])
+  function cleanRules(list, path) {
+    if (!Array.isArray(list)) return
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (typeof list[i] !== 'string') continue
+      const parts = list[i].split(',').map((s) => s.trim())
+      if (parts.length < 2 || parts[0].toUpperCase() === 'SUB-RULE') continue
+      if (
+        (parts.at(-1) === 'no-resolve' ? parts.at(-2) : parts.at(-1)) === name
+      ) {
+        rules.push(path.join('.') + ' 第 ' + (i + 1) + ' 条')
+        remove([...path, i])
+      }
+    }
+  }
+  cleanRules(data.rules, ['rules'])
+  for (const [id, list] of Object.entries(data['sub-rules'] || {}))
+    cleanRules(list, ['sub-rules', id])
+  function dnsTargets(value, path) {
+    if (
+      [
+        'RULES',
+        'h3',
+        'skip-cert-verify',
+        'disable-ipv4',
+        'disable-ipv6',
+      ].includes(name) ||
+      name.includes('=')
+    )
+      return
+    if (Array.isArray(value))
+      return value.forEach((v, i) => dnsTargets(v, [...path, i]))
+    if (typeof value !== 'string' || !value.includes('#')) return
+    const pos = value.indexOf('#'),
+      args = value.slice(pos + 1).split('&')
+    const rest = args.filter((v) => v !== name)
+    if (rest.length === args.length) return
+    set(path, value.slice(0, pos) + (rest.length ? '#' + rest.join('&') : ''))
+    detached.push(path.join('.'))
+  }
+  for (const key of [
+    'nameserver',
+    'fallback',
+    'default-nameserver',
+    'proxy-server-nameserver',
+    'direct-nameserver',
+  ])
+    dnsTargets(data.dns?.[key], ['dns', key])
+  for (const key of ['nameserver-policy', 'proxy-server-nameserver-policy'])
+    for (const [id, value] of Object.entries(data.dns?.[key] || {}))
+      dnsTargets(value, ['dns', key, id])
+  remove(['proxies', index])
+  return { edits, groups, empty, detached, rules, legs, noLegs }
+}
+
+export function withoutNode(doc, data, index, plan = nodeRemoval(data, index)) {
+  const next = doc.clone()
+  for (const { path, value } of plan.edits) {
+    // Materialize a shared alias locally instead of modifying unrelated users.
+    for (let i = 1; i < path.length; i++) {
+      const prefix = path.slice(0, i)
+      if (isAlias(next.getIn(prefix)))
+        next.setIn(prefix, next.createNode(prefix.reduce((v, k) => v[k], data)))
+    }
+    if (value === undefined) next.deleteIn(path)
+    else next.setIn(path, value)
+  }
   return next
 }
 export function validate(data) {

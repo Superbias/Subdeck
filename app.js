@@ -66,6 +66,7 @@ import {
   validate,
   dynamicMembers,
   withoutNode,
+  nodeRemoval,
 } from './model.js'
 const icons = {
   FileCode,
@@ -1336,20 +1337,8 @@ function act(a, i) {
       break
     case 'remove': {
       const obj = list()[i]
-      const groups = new Set()
-      const refs =
-        section < 2
-          ? references(obj.name).filter(([key, index, field]) => {
-              if (
-                section !== 0 ||
-                key !== 'proxy-groups' ||
-                field !== 'proxies'
-              )
-                return true
-              groups.add(data[key][index])
-              return false
-            })
-          : []
+      const plan = section === 0 ? nodeRemoval(data, i) : null
+      const refs = section === 1 ? references(obj.name) : []
       if (refs.length) {
         modal(
           '暂时无法删除',
@@ -1370,25 +1359,59 @@ function act(a, i) {
         )
         break
       }
-      const empty = [...groups].filter(
-        (g) => !dynamicMembers(g) && g.proxies.every((n) => n === obj.name),
-      )
-      const unlink = groups.size
-        ? `将同时从 ${groups.size} 个策略组中移除该节点。`
-        : ''
-      const warning = empty.length
-        ? `「${empty.map((g) => g.name).join('、')}」将变为空组，发布前请补充成员或删除空组。`
-        : ''
-      modal(
-        '删除' + actions[section],
-        hint('从草稿移除 ' + (obj.name || obj) + '？' + unlink + warning),
-        '删除',
-        () => {
-          if (section === 0) doc = withoutNode(doc, data, i)
-          else doc.deleteIn([keys[section], i])
-          commit('已删除')
-        },
-      )
+      const changes = [hint('从草稿移除 ' + (obj.name || obj) + '？')]
+      if (plan) {
+        const { groups, empty, detached, rules, legs, noLegs } = plan
+        if (groups.length)
+          changes.push(
+            hint(
+              '同时从 ' +
+                groups.length +
+                ' 个策略组中移除该节点：' +
+                groups.join('、'),
+            ),
+          )
+        if (rules.length)
+          changes.push(
+            hint(
+              '删除 ' +
+                rules.length +
+                ' 条指向该节点的规则：' +
+                rules.join('、'),
+            ),
+          )
+        if (detached.length)
+          changes.push(hint('清除代理引用：' + detached.join('、')))
+        if (legs.length)
+          changes.push(
+            hint('移除关联链路并同步调整带宽和启动配置：' + legs.join('、')),
+          )
+        if (rules.length || detached.length)
+          changes.push(
+            hint('相关流量可能改用后续规则、默认出口或直连。请在发布前核对。'),
+          )
+        if (empty.length)
+          changes.push(
+            hint(
+              '「' +
+                empty.join('、') +
+                '」将变为空组，发布前请补充成员或删除空组。',
+            ),
+          )
+        if (noLegs.length)
+          changes.push(
+            hint(
+              '「' +
+                noLegs.join('、') +
+                '」将没有可用链路，发布前请添加链路或删除该节点。',
+            ),
+          )
+      }
+      modal('删除' + actions[section], changes.join(''), '删除', () => {
+        if (plan) doc = withoutNode(doc, data, i, plan)
+        else doc.deleteIn([keys[section], i])
+        commit('已删除')
+      })
       break
     }
     case 'prev':

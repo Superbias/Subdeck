@@ -27,10 +27,10 @@ rules: ['MATCH,HK']
 """
 p.locator('#source').fill(fixture)
 click('visual');click('remove:0')
-assert '暂时无法删除' in p.locator('dialog').inner_text()
+assert '删除 1 条指向该节点的规则' in p.locator('dialog').inner_text()
 click('close');click('yaml')
 assert p.locator('#source').input_value()==fixture
-p.locator('#source').fill(fixture.replace('MATCH,HK','MATCH,A'))
+p.locator('#source').fill(fixture)
 click('visual');click('remove:0')
 assert '2 个策略组' in p.locator('dialog').inner_text() and '空组' in p.locator('dialog').inner_text()
 click('close');click('remove:0');submit();click('yaml')

@@ -34,6 +34,48 @@ rules: [ 'MATCH,C' ]
   assert.throws(() => validate(result), /为空/)
 })
 
+test('Deletion cleans named dependencies and keeps unrelated targets and DNS parameters', () => {
+  const { data, doc } = parse(`proxies:
+  - {name: HK, type: direct}
+  - {name: US, type: direct, dialer-proxy: HK}
+  - {name: Multi, type: smp3, legs: [{proxy: HK}, {proxy: US}], bandwidth-mbps: [4, 9], startup-preferred-leg: 1, leg1-fallback: Other}
+  - {name: Single, type: smp3, legs: [{proxy: HK}], startup-policy: preferred, startup-preferred-leg: 0}
+  - {name: Backup, type: smp3, leg1-fallback: HK}
+listeners: [{name: Entry, type: socks, proxy: HK, port: 7890}]
+proxy-providers: {A: {proxy: HK, override: {dialer-proxy: HK}}}
+rule-providers: {B: {proxy: HK}}
+tunnels: ['tcp,127.0.0.1:1000,example.org:443,HK', {proxy: HK, target: 'example.org:443'}]
+dns:
+  nameserver: ['https://dns.test/query#HK&ecs=192.0.2.0/24']
+  nameserver-policy: {example: 'tls://dns.test#HK'}
+rules: ['DOMAIN,HK,US','IP-CIDR,192.0.2.0/24,HK,no-resolve','SUB-RULE,(NETWORK,tcp),HK','MATCH,HK']
+sub-rules: {HK: ['MATCH,HK', 'MATCH,US']}
+`)
+  const r = parse(withoutNode(doc, data, 0).toString()).data
+  assert.deepEqual(r.rules, ['DOMAIN,HK,US', 'SUB-RULE,(NETWORK,tcp),HK'])
+  assert.deepEqual(r['sub-rules'].HK, ['MATCH,US'])
+  assert.deepEqual(r.proxies[0], { name: 'US', type: 'direct' })
+  assert.deepEqual(r.proxies[1], {
+    name: 'Multi',
+    type: 'smp3',
+    legs: [{ proxy: 'US' }],
+    'bandwidth-mbps': [9],
+    'startup-preferred-leg': 0,
+  })
+  assert.deepEqual(r.proxies[2], { name: 'Single', type: 'smp3', legs: [] })
+  assert.equal(r.proxies[3]['leg1-fallback'], undefined)
+  assert.deepEqual(r.listeners, [{ name: 'Entry', type: 'socks', port: 7890 }])
+  assert.deepEqual(r['proxy-providers'].A, { override: {} })
+  assert.deepEqual(r['rule-providers'].B, {})
+  assert.deepEqual(r.tunnels, [
+    'tcp,127.0.0.1:1000,example.org:443',
+    { target: 'example.org:443' },
+  ])
+  assert.deepEqual(r.dns.nameserver, [
+    'https://dns.test/query#ecs=192.0.2.0/24',
+  ])
+  assert.equal(r.dns['nameserver-policy'].example, 'tls://dns.test')
+})
 test('27 entries have unique fields', () => {
   assert.equal(Object.keys(titles).length, 27)
   for (const t of Object.keys(titles)) {
