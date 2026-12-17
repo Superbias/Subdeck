@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createServer } from 'node:http'
+import { isIPv4 } from 'node:net'
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
 import { parse, validate } from '../model.js'
@@ -207,7 +208,13 @@ function mutate(action, { name, rev, source, version }) {
 }
 const sessions = new Map(),
   attempts = []
-const cookie = '__Host-subdeck'
+const plain = origin?.startsWith('http://')
+const cookie = plain
+  ? 'subdeck_http_' + (new URL(origin).port || '80')
+  : '__Host-subdeck'
+const cookiePattern = new RegExp(
+  '(?:^|;\\s*)' + cookie + '=([0-9a-f]{64})(?:;|$)',
+)
 const derive = (password, salt) =>
   promisify(scrypt)(password, salt, 64, {
     N: 131072,
@@ -235,16 +242,15 @@ async function authenticate(password) {
     busy = false
   }
 }
-function expire(res) {
+function setSession(res, key = '') {
+  const flags = plain ? 'Path=/subdeck/' : 'Path=/; Secure'
   res.setHeader(
     'Set-Cookie',
-    cookie + '=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict',
+    `${cookie}=${key}; ${flags}; Max-Age=${key ? ttl / 1000 : 0}; HttpOnly; SameSite=Strict`,
   )
 }
 function session(req) {
-  const id = req.headers.cookie?.match(
-    /(?:^|;\s*)__Host-subdeck=([0-9a-f]{64})(?:;|$)/,
-  )?.[1]
+  const id = req.headers.cookie?.match(cookiePattern)?.[1]
   for (const [k, time] of sessions) if (time <= Date.now()) sessions.delete(k)
   return sessions.has(id) ? id : null
 }
@@ -290,20 +296,12 @@ async function api(req, res, action) {
     if (id) sessions.delete(id)
     if (sessions.size >= 20) sessions.delete(sessions.keys().next().value)
     sessions.set(key, now + ttl)
-    res.setHeader(
-      'Set-Cookie',
-      cookie +
-        '=' +
-        key +
-        '; Path=/; Max-Age=' +
-        ttl / 1000 +
-        '; Secure; HttpOnly; SameSite=Strict',
-    )
+    setSession(res, key)
     return { files: list(), expires: now + ttl }
   }
   if (action === 'logout') {
     sessions.delete(id)
-    expire(res)
+    setSession(res)
     return {}
   }
   if (action === 'password') {
@@ -320,7 +318,7 @@ async function api(req, res, action) {
     requireThat(session(req), 401, '请重新登录')
     atomic(secretFile, JSON.stringify({ salt, hash }))
     sessions.clear()
-    expire(res)
+    setSession(res)
     return {}
   }
   if (action === 'list') return { files: list(), expires: sessions.get(id) }
@@ -380,8 +378,11 @@ function start() {
       )
     }
   })
-  if (!origin || !/^https:\/\/[a-z0-9.-]+(:\d+)?$/.test(origin))
-    throw Error('Expected HTTPS origin')
+  const url = new URL(origin)
+  const allowPlain =
+    plain && process.env.SUBDECK_ALLOW_HTTP === '1' && isIPv4(url.hostname)
+  if (url.origin !== origin || (url.protocol !== 'https:' && !allowPlain))
+    throw Error('Expected HTTPS origin or explicitly enabled HTTP on IPv4')
   json(secretFile)
   const files = list()
   if (process.argv.includes('--check')) {

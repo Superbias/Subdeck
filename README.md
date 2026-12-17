@@ -2,33 +2,56 @@
 
 自托管的 Mihomo 订阅管理台，支持可视化表单、YAML 源码和 Native SMP3 多链路配置。可以在浏览器里创建、编辑、发布、删除和恢复订阅，也可以单独下载离线演示版。
 
-**[服务器安装包](https://github.com/Superbias/Subdeck/releases/download/v0.2.0/subdeck-0.2.0.tar.gz)** · [发布说明与校验值](https://github.com/Superbias/Subdeck/releases/tag/v0.2.0) · [离线演示版](https://github.com/Superbias/Subdeck/releases/download/v0.2.0/Subdeck.html) · [移动端预览](https://github.com/Superbias/Subdeck/blob/v0.2.0/docs/screenshots/mobile.png)
+**[服务器安装包](https://github.com/Superbias/Subdeck/releases/download/v0.3.0/subdeck-0.3.0.tar.gz)** · [发布说明与校验值](https://github.com/Superbias/Subdeck/releases/tag/v0.3.0) · [离线演示版](https://github.com/Superbias/Subdeck/releases/download/v0.3.0/Subdeck.html) · [移动端预览](https://github.com/Superbias/Subdeck/blob/v0.3.0/docs/screenshots/mobile.png)
 
 ## 安装到新服务器
 
-使用带 systemd 的 Debian 12、Debian 13 或 Ubuntu 24.04，准备一个独立域名。将域名的 A 记录指向服务器，有 AAAA 记录时也要确保 IPv6 正确。放行公网 TCP 80、443，并允许服务器访问系统软件源。申请证书前确保 HTTP 验证请求能到达服务器。安装器不会修改 DNS、防火墙或云安全组。
+使用带 systemd 的 Debian 12、Debian 13 或 Ubuntu 24.04，允许服务器访问系统软件源。安装器不会修改 DNS、防火墙或云安全组。
+
+| 访问方式 | 管理页面示例 | 准备工作 |
+| --- | --- | --- |
+| 域名 + HTTPS | `https://sub.example.com/subdeck/` | 将 A 记录指向服务器，核对 AAAA 记录。自动申请证书需开放 TCP 80、443 |
+| IPv4 + HTTP | `http://192.168.1.10:8080/subdeck/` | 仅向可信内网或 VPN 开放选定端口，无需域名和证书 |
+
+> **HTTP 不加密管理员密码、登录会话、下载地址和订阅内容。** 公网部署建议使用域名和 HTTPS。不同端口的服务可能收到同一主机的 Cookie，避免与不可信的应用共用 IP。
 
 ### 1. 获取安装包
 
 在有 curl 的机器上执行，或从 Release 下载安装包和 SHA256SUMS 后上传。已编译的安装包无需 npm 或 Docker。
 
 ```sh
-base=https://github.com/Superbias/Subdeck/releases/download/v0.2.0
-curl -fLO "$base/subdeck-0.2.0.tar.gz"
+base=https://github.com/Superbias/Subdeck/releases/download/v0.3.0
+curl -fLO "$base/subdeck-0.3.0.tar.gz"
 curl -fLO "$base/SHA256SUMS"
-grep '  subdeck-0.2.0.tar.gz$' SHA256SUMS | sha256sum -c -
-tar -xzf subdeck-0.2.0.tar.gz
-cd subdeck-0.2.0
+grep '  subdeck-0.3.0.tar.gz$' SHA256SUMS | sha256sum -c -
+tar -xzf subdeck-0.3.0.tar.gz
+cd subdeck-0.3.0
 ```
 
 也可以直接从源码安装。以下命令代替上面的下载和解压步骤，安装器会用锁文件自动构建，需要能访问 npm。
 
 ```sh
-git clone --branch v0.2.0 --depth 1 https://github.com/Superbias/Subdeck.git
+git clone --branch v0.3.0 --depth 1 https://github.com/Superbias/Subdeck.git
 cd Subdeck
 ```
 
-### 2. 启动服务
+### 2. 交互式安装
+
+```sh
+sudo bash install.sh
+```
+
+- 有域名时输入域名，在自动申请证书和已有证书之间选择。自动申请会先询问邮箱和协议确认。
+- 没有域名时直接按回车，确认 IPv4 和端口。默认端口为 8080。输入大写 `HTTP` 确认后才会安装。安装器只从本机路由推断地址，请核对后再使用。地址无法自动识别时手动输入。
+- 选择本机地址时，Nginx 仅绑定该地址。若填写 NAT 映射的外部地址，Nginx 会监听所有 IPv4 接口，请限制来源并确保内外端口一致。客户端必须使用配置的地址访问。
+
+#### 非交互式安装
+
+自动化部署可跳过向导，直接选择下面一条命令。HTTP 模式必须指定 `--allow-http`，端口可选 80 或 1024–65535。首次安装发行版 Nginx 时默认站点需要短暂使用 80 端口，脚本会在全新 HTTP 安装中关闭这个默认站点。
+
+```sh
+sudo bash install.sh --ip 192.168.1.10 --port 8080 --allow-http
+```
 
 将示例域名和邮箱换成你自己的。阅读并同意 [Let's Encrypt 订户协议](https://letsencrypt.org/repository/) 后，使用 `--agree-tos` 申请证书。安装器通过 [HTTP-01 验证](https://letsencrypt.org/docs/challenge-types/#http-01-challenge)申请证书，启用 Certbot 定时续期和 [Nginx 重载钩子](https://eff-certbot.readthedocs.io/en/stable/using.html#renewing-certificates)。
 
@@ -42,11 +65,11 @@ sudo bash install.sh --domain sub.example.com --email admin@example.com --agree-
 sudo bash install.sh --domain sub.example.com --cert /path/fullchain.pem --key /path/privkey.pem
 ```
 
-脚本安装 Node.js、Nginx 和所需依赖，创建独立服务账号、数据目录和 systemd 服务，写入 `/etc/nginx/conf.d/subdeck.conf`，检查配置并通过 HTTPS 验证管理页。建议使用全新服务器。已有 Docker 反代、面板或网站的机器请先检查端口和域名规划。脚本会拒绝非系统 Nginx 占用的 80/443、已检测到的同名站点和已有 Subdeck 目录，不会迁移原有静态链接。可使用 `bash install.sh --help` 查看参数。
+脚本安装 Node.js、Nginx 和所需依赖，创建独立服务账号、数据目录和 systemd 服务，写入 `/etc/nginx/conf.d/subdeck.conf`，检查配置并按所选协议验证管理页。建议使用全新服务器。已有 Docker 反代、面板或网站的机器请先检查端口和域名规划。脚本会拒绝其他服务占用的所需端口、已检测到的同名站点和已有 Subdeck 目录，不会迁移原有静态链接。可使用 `bash install.sh --help` 查看参数。
 
 ### 3. 登录和发布
 
-打开 `https://sub.example.com/subdeck/`，使用账号 `admin`。以下命令在服务器本地查看随机初始密码。
+打开安装器最后显示的管理地址，使用账号 `admin`。以下命令在服务器本地查看随机初始密码。
 
 ```sh
 sudo cat /etc/subdeck/initial-password
@@ -54,14 +77,14 @@ sudo cat /etc/subdeck/initial-password
 
 1. 登录后点击「账号设置」修改密码，再删除初始密码文件。密码修改或服务重启会使会话失效，单次登录最长 8 小时。
 2. 点击「新建订阅」，输入文件名并确认。创建后即可复制随机链接。可视化编辑节点或粘贴完整 YAML，点击「保存并发布」更新同一链接。
-3. 客户端使用 `https://sub.example.com/s/<随机令牌>`。**持有链接即可下载完整订阅**，请保护链接，避免上游代理记录或缓存请求。新文件自动生效，无需逐个修改 Nginx。
+3. 客户端使用管理页复制出的链接，例如 `https://sub.example.com/s/<随机令牌>` 或 `http://192.168.1.10:8080/s/<随机令牌>`。浏览器不支持自动复制时可手动复制。**持有链接即可下载完整订阅**，请保护链接，避免上游代理记录或缓存请求。新文件自动生效，无需逐个修改 Nginx。
 4. 保留最近 3 个历史版本。移入回收站后原链接返回 404，恢复后同一链接重新生效。单个文件最大 4 MiB。
 
 ## 维护和升级
 
 - 订阅位于 `/var/lib/subdeck/subscriptions/`。管理员密码哈希、链接索引、回收站和历史快照存放在 `/var/lib/subdeck/`。不要把这些目录放入 Web 根目录或提交到 Git。
 - 备份时暂停写入，妥善加密保存整个 `/var/lib/subdeck/`、`/etc/subdeck/`、站点配置和相应证书。只备份 YAML 无法保留订阅链接。
-- 用此安装器安装的服务可以在新版解压目录执行 `sudo bash install.sh --upgrade`。升级前保存草稿和备份。脚本备份旧程序及服务单元，保留密码、数据、域名和 Nginx 设置，升级检查失败时尝试回退程序。请勿对其他部署方式运行升级命令。
+- 用此安装器安装的服务可以在新版解压目录执行 `sudo bash install.sh --upgrade`。升级前保存草稿和备份。脚本备份旧程序及服务单元，保留密码、数据、原有访问协议、地址、端口和 Nginx 设置，升级检查失败时尝试回退程序。请勿对其他部署方式运行升级命令。
 - 排查访问问题时检查 DNS 和端口，再执行下列命令。最后一条只适用于自动证书模式。
 
 ```sh
@@ -109,7 +132,7 @@ npm run build:server
 npm test
 ```
 
-服务端产物位于 `.local/server/`。运行 `python3 deploy/package.py` 可在 `.local/release/` 中生成安装包、离线版和 SHA256SUMS。集成测试 `deploy/test-install.py` 仅用于隔离的测试机，需要将 `subdeck.test` 解析到本机并使用该域名的自签证书执行首次安装。空目录首次运行测试后，执行升级，再用 `python3 deploy/test-install.py --after-upgrade` 检查持久化。
+服务端产物位于 `.local/server/`。运行 `python3 deploy/package.py` 可在 `.local/release/` 中生成安装包、离线版和 SHA256SUMS。集成测试 `deploy/test-install.py` 仅用于隔离的测试机，可使用 `--ip 127.0.0.1 --allow-http`，或将 `subdeck.test` 解析到本机并使用该域名的自签证书执行首次安装。空目录首次运行测试后，执行升级，再用 `python3 deploy/test-install.py --after-upgrade` 检查持久化。
 
 浏览器回归测试另需 Python 和 Playwright。建议在虚拟环境中执行。
 

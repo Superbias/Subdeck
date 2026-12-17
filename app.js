@@ -239,7 +239,7 @@ function render() {
     ${b('trash', 'trash-2', '回收站', 'nav')}${b('settings', 'settings-2', '发布设置', 'nav')}
     <div class="spacer"></div>
     <div class="user"><div class="avatar">A</div><div>Admin<small>管理员</small></div>${b('logout', 'log-out', '', '', '退出登录')}</div></aside>
-    <main><header>${b('mobile', 'menu', '', 'mobile', '菜单')}${ic('server')} <strong>${LIVE ? esc(location.hostname) : 'Demo Server'}</strong> ${ic('chevron-right', 15)} <span class="path">${ic('folder')}${LIVE ? '订阅目录' : '/demo/subscriptions'}</span>
+    <main><header>${b('mobile', 'menu', '', 'mobile', '菜单')}${ic('server')} <strong>${LIVE ? esc(location.host) : 'Demo Server'}</strong> ${ic('chevron-right', 15)} <span class="path">${ic('folder')}${LIVE ? '订阅目录' : '/demo/subscriptions'}</span>
       <span class="spacer"></span><button class="demo" data-act="help">${LIVE ? ic('shield-check', 15) + ' 账号设置' : ic('flask-conical', 15) + ' 本地演示'}</button></header>
     ${
       file
@@ -1056,7 +1056,7 @@ function account() {
 }
 function login() {
   if (LIVE) {
-    root.innerHTML = `<div class="login">${wave}<form id="login" method="post">${logo}<h2>登录管理台</h2>${field('账号', 'username', 'admin', 'text', 'required autocomplete="username"')}${field('密码', 'password', '', 'password', 'required autocomplete="current-password"')}<button class="primary">登录</button>${hint('仅限授权管理员 · 登录有效期 8 小时')}</form></div>`
+    root.innerHTML = `<div class="login">${wave}<form id="login" method="post">${logo}<h2>登录管理台</h2>${field('账号', 'username', 'admin', 'text', 'required autocomplete="username"')}${field('密码', 'password', '', 'password', 'required autocomplete="current-password"')}<button class="primary">登录</button>${hint(location.protocol === 'http:' ? 'HTTP 明文连接 · 请仅在可信网络登录' : '仅限授权管理员 · 登录有效期 8 小时')}</form></div>`
     $('#login').onsubmit = async (e) => {
       e.preventDefault()
       try {
@@ -1126,7 +1126,7 @@ function act(a, i) {
           '发布设置',
           hint('保存后原链接继续有效。新文件通过独立的随机链接下载。') +
             '<dl><dt>订阅站点</dt><dd>' +
-            esc(location.hostname) +
+            esc(location.host) +
             '</dd><dt>历史版本</dt><dd>保留最近 3 个版本</dd><dt>删除订阅</dt><dd>文件移入回收站，原链接停止下载。</dd></dl>' +
             hint('任何持有订阅链接的人均可下载订阅内容。'),
         )
@@ -1262,8 +1262,8 @@ function act(a, i) {
       })
       break
     case 'copy':
-      navigator.clipboard
-        .writeText(link(file))
+      Promise.resolve()
+        .then(() => navigator.clipboard.writeText(link(file)))
         .then(() =>
           toast(
             LIVE ? '已复制订阅链接，请妥善保管' : '已复制示例链接，仅供预览',

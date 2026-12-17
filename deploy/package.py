@@ -17,7 +17,7 @@ for flags in ([], ["--server"]):
     subprocess.run(["node", "build.mjs", *flags], cwd=root, check=True)
 shutil.copyfile(root / "Subdeck.html", out / "Subdeck.html")
 paths = ["README.md", "install.sh", "deploy/subdeck.service", "deploy/http.conf",
-         "deploy/https.conf", "deploy/nginx.locations", "deploy/renew-nginx",
+         "deploy/https.conf", "deploy/ip.conf", "deploy/nginx.locations", "deploy/renew-nginx",
          ".local/server/index.html", ".local/server/server.cjs"]
 archive = out / (name + ".tar.gz")
 with gzip.GzipFile(str(archive), mode="wb", mtime=0) as stream:
