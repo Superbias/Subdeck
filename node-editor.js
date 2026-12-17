@@ -135,7 +135,7 @@ export function nodeEditor({
   function importer() {
     modal(
       '导入单个节点',
-      `<p class="hint">粘贴单个节点的 YAML，或 VLESS、VMess、Trojan、SS、Hysteria2、TUIC、AnyTLS、SOCKS5、HTTP(S) 的常见分享链接。</p><textarea autocomplete="off" id="uri" spellcheck="false" placeholder="vless://… 或单节点 YAML"></textarea><p class="hint">仅本地解析。请使用虚构数据，解析后核对参数。</p>`,
+      `<p class="hint">粘贴单个节点的 YAML，或 VLESS、VMess、Trojan、SS、Hysteria2、TUIC、AnyTLS、SOCKS5、HTTP(S) 的常见分享链接。</p><textarea autocomplete="off" id="uri" spellcheck="false" placeholder="vless://… 或单节点 YAML"></textarea><p class="hint">${LIVE ? '仅在本地解析，应用前请核对参数。' : '仅本地解析。请使用虚构数据，解析后核对参数。'}</p>`,
       '预览节点',
       () => {
         const s = $('#uri').value.trim()
@@ -379,7 +379,7 @@ export function nodeEditor({
       '高级配置',
       '节点 YAML',
     ]
-    const head = `<div class="nodehead"><strong>${esc(titles[model.type] || model.type)}</strong>${!existing ? action('picker', '更换协议', 'switchproto') : ''}<span class="spacer"></span><small>本地演示 · 请勿输入真实密钥</small></div><div class="nodetabs">${tabs.map((t, i) => (i === 3 || g.some((s) => s.tab === i) ? action('tab:' + i, t, i === view ? 'active' : '') : '')).join('')}</div>`
+    const head = `<div class="nodehead"><strong>${esc(titles[model.type] || model.type)}</strong>${!existing ? action('picker', '更换协议', 'switchproto') : ''}<span class="spacer"></span><small>${LIVE ? '仅保存并发布后生效' : '本地演示 · 请勿输入真实密钥'}</small></div><div class="nodetabs">${tabs.map((t, i) => (i === 3 || g.some((s) => s.tab === i) ? action('tab:' + i, t, i === view ? 'active' : '') : '')).join('')}</div>`
     const content =
       view === 3
         ? '<textarea id="node-yaml" aria-label="节点 YAML" spellcheck="false"></textarea>'

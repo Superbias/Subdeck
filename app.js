@@ -1,3 +1,4 @@
+import { request } from './deploy/client.js'
 import { nodeEditor } from './node-editor.js'
 import { titles, checkChains } from './protocols.js'
 import {
@@ -145,11 +146,14 @@ const stamp = (t) =>
     hour12: false,
   })
 const storage = 'subdeck-demo-1'
-let files
-try {
-  files = JSON.parse(localStorage.getItem(storage))
-} catch {}
-files ??= samples()
+let files = []
+if (!LIVE) {
+  files = undefined
+  try {
+    files = JSON.parse(localStorage.getItem(storage))
+  } catch {}
+  files ??= samples()
+}
 let file,
   source = '',
   doc,
@@ -212,7 +216,10 @@ const tabs = ['节点', '策略组', '分流规则', '监听器', '基础配置'
 const actions = ['节点', '策略组', '规则', '监听器']
 const list = () => data[keys[section]] || []
 const link = (f) =>
-  'https://sub.example.com/' + (f.legacy ? f.token + '.yml' : 's/' + f.token)
+  LIVE
+    ? location.origin + f.url
+    : 'https://sub.example.com/' +
+      (f.legacy ? f.token + '.yml' : 's/' + f.token)
 function render() {
   root.innerHTML = `<aside>${logo}
     <div class="navLabel">订阅文件 <span>${live().length}</span>${b('new', 'plus', '', '', '新建订阅')}</div>
@@ -232,8 +239,8 @@ function render() {
     ${b('trash', 'trash-2', '回收站', 'nav')}${b('settings', 'settings-2', '发布设置', 'nav')}
     <div class="spacer"></div>
     <div class="user"><div class="avatar">A</div><div>Admin<small>管理员</small></div>${b('logout', 'log-out', '', '', '退出登录')}</div></aside>
-    <main><header>${b('mobile', 'menu', '', 'mobile', '菜单')}${ic('server')} <strong>Demo Server</strong> ${ic('chevron-right', 15)} <span class="path">${ic('folder')}/demo/subscriptions</span>
-      <span class="spacer"></span><button class="demo" data-act="help">${ic('flask-conical', 15)} 本地演示</button></header>
+    <main><header>${b('mobile', 'menu', '', 'mobile', '菜单')}${ic('server')} <strong>${LIVE ? esc(location.hostname) : 'Demo Server'}</strong> ${ic('chevron-right', 15)} <span class="path">${ic('folder')}${LIVE ? '订阅目录' : '/demo/subscriptions'}</span>
+      <span class="spacer"></span><button class="demo" data-act="help">${LIVE ? ic('shield-check', 15) + ' 账号设置' : ic('flask-conical', 15) + ' 本地演示'}</button></header>
     ${
       file
         ? `<div class="hero">${wave}<div class="title"><h1>${esc(file.name)}</h1><span id="status"></span>
@@ -284,7 +291,10 @@ function panel() {
       }
     }
     $('#issues').textContent =
-      problem || '本地演示 · 请勿粘贴真实密钥或订阅内容'
+      problem ||
+      (LIVE
+        ? '修改将保留在当前页面，确认发布后写入服务器'
+        : '本地演示 · 请勿粘贴真实密钥或订阅内容')
     return
   }
   if (section === 4) {
@@ -437,12 +447,12 @@ function modal(title, html, ok, fn, wide = false) {
   if (!dialog.open) dialog.showModal()
   $('.body').scrollTop = 0
 }
-dialog.onsubmit = (e) => {
+dialog.onsubmit = async (e) => {
   e.preventDefault()
   try {
-    submit?.(new FormData(e.target))
+    await submit?.(new FormData(e.target))
   } catch (error) {
-    $('#error').textContent = error.message
+    inform(error)
   }
 }
 const field = (label, key, val = '', type = 'text', extra = '') =>
@@ -680,7 +690,11 @@ function entry(index) {
         : ''
     return (
       `<div class="grid">${parts.join('')}</div>${members}` +
-      hint('其他字段可在 YAML 中编辑。演示使用模拟数据，请勿填写真实凭据。')
+      hint(
+        LIVE
+          ? '其他字段可在 YAML 中编辑。'
+          : '其他字段可在 YAML 中编辑。演示使用模拟数据，请勿填写真实凭据。',
+      )
     )
   }
   function apply(fd) {
@@ -881,9 +895,11 @@ function publish() {
   confirm(
     '保存并发布',
     file.name +
-      ' 将更新到原订阅链接。旧内容会保留为历史版本。此操作仅在本地模拟。',
+      ' 将更新到原订阅链接。旧内容会保留为历史版本。' +
+      (LIVE ? '' : '此操作仅在本地模拟。'),
     '确认发布',
     () => {
+      if (LIVE) return saveLive('save', file, source)
       const backup = { ...file }
       file.history = [
         { source: file.source, when: file.when },
@@ -916,7 +932,11 @@ function create() {
         ['空白配置', ...live().map((f) => '复制 ' + f.name)],
         '空白配置',
       ) +
-      hint('保存后将模拟生成独立的订阅链接。新文件不会改变已有链接。'),
+      hint(
+        LIVE
+          ? '确认后将生成独立下载链接。持有链接即可下载，请妥善保管。'
+          : '保存后将模拟生成独立的订阅链接。新文件不会改变已有链接。',
+      ),
     '创建并发布',
     (fd) => {
       let name = fd.get('name').trim()
@@ -931,6 +951,7 @@ function create() {
       const source =
         live().find((f) => '复制 ' + f.name === fd.get('base'))?.source ||
         stringify(blank)
+      if (LIVE) return saveLive('create', { name }, source)
       const f = {
         name,
         source,
@@ -949,7 +970,109 @@ function create() {
     },
   )
 }
+function inform(error) {
+  if (dialog.open) $('#error').textContent = error.message
+  else toast(error.message)
+}
+async function saveLive(action, target, content) {
+  try {
+    const result = await request(action, {
+      name: target.name,
+      rev: target.rev,
+      source: content,
+    })
+    const keepDraft = action === 'restore' && file
+    files = result.files
+    const next =
+      files.find(
+        (f) => f.name === (keepDraft ? file.name : target.name) && !f.deleted,
+      ) || live()[0]
+    close()
+    if (keepDraft && dirty()) {
+      // Keep the revision that the open draft is based on.
+      const idx = files.findIndex((f) => f.name === file.name)
+      if (idx >= 0) files[idx] = file
+      render()
+    } else if (action === 'save') {
+      file = next
+      source = file.source
+      render()
+    } else selectFile(next)
+    toast(
+      {
+        create: '已创建订阅，可复制链接',
+        save: '发布成功，订阅链接未改变',
+        delete: '已移至回收站，下载已停止',
+        restore: '订阅已恢复',
+      }[action],
+    )
+  } catch (e) {
+    inform(e)
+  }
+}
+function signOut() {
+  close()
+  files = []
+  file = doc = data = submit = undefined
+  source = problem = ''
+  reset()
+  dialog.innerHTML = ''
+  login()
+}
+function account() {
+  modal(
+    '修改管理员密码',
+    field(
+      '当前密码',
+      'password',
+      '',
+      'password',
+      'required autocomplete="current-password"',
+    ) +
+      field(
+        '新密码（至少 16 个字符）',
+        'next',
+        '',
+        'password',
+        'required minlength="16" maxlength="128" autocomplete="new-password"',
+      ) +
+      field(
+        '再次输入新密码',
+        'again',
+        '',
+        'password',
+        'required autocomplete="new-password"',
+      ) +
+      hint('修改后所有会话将退出。'),
+    '确认修改',
+    async (fd) => {
+      if (fd.get('next') !== fd.get('again'))
+        throw Error('两次输入的密码不一致')
+      await request('password', Object.fromEntries(fd))
+      signOut()
+      toast('密码已更新，请重新登录')
+    },
+  )
+}
 function login() {
+  if (LIVE) {
+    root.innerHTML = `<div class="login">${wave}<form id="login" method="post">${logo}<h2>登录管理台</h2>${field('账号', 'username', 'admin', 'text', 'required autocomplete="username"')}${field('密码', 'password', '', 'password', 'required autocomplete="current-password"')}<button class="primary">登录</button>${hint('仅限授权管理员 · 登录有效期 8 小时')}</form></div>`
+    $('#login').onsubmit = async (e) => {
+      e.preventDefault()
+      try {
+        const result = await request(
+          'login',
+          Object.fromEntries(new FormData(e.target)),
+        )
+        files = result.files
+        selectFile(live()[0])
+      } catch (e) {
+        inform(e)
+      }
+    }
+    return
+  }
+
   root.innerHTML = `<div class="login">${wave}<form id="login">${logo}<h2>登录管理台</h2>${field('账号', 'username', 'admin', 'text', 'required')}${field('密码', 'password', 'subdeck', 'password', 'required autocomplete="off"')}<button class="primary">登录</button>${hint('本地体验账号 admin / subdeck · 模拟登录')}</form></div>`
   $('#login').onsubmit = (e) => {
     e.preventDefault()
@@ -979,6 +1102,7 @@ function act(a, i) {
       break
 
     case 'help':
+      if (LIVE) return guard(account)
       modal(
         '本地演示',
         hint(
@@ -989,6 +1113,7 @@ function act(a, i) {
       )
       break
     case 'reset':
+      if (LIVE) return
       confirm('重置示例', '本地修改和历史版本将清空。', '确认重置', () => {
         localStorage.removeItem(storage)
         files = samples()
@@ -996,6 +1121,16 @@ function act(a, i) {
       })
       break
     case 'settings':
+      if (LIVE)
+        return modal(
+          '发布设置',
+          hint('保存后原链接继续有效。新文件通过独立的随机链接下载。') +
+            '<dl><dt>订阅站点</dt><dd>' +
+            esc(location.hostname) +
+            '</dd><dt>历史版本</dt><dd>保留最近 3 个版本</dd><dt>删除订阅</dt><dd>文件移入回收站，原链接停止下载。</dd></dl>' +
+            hint('任何持有订阅链接的人均可下载订阅内容。'),
+        )
+
       modal(
         '发布设置',
         hint('以下为拟上线方案，当前仅预览。') +
@@ -1006,6 +1141,8 @@ function act(a, i) {
       )
       break
     case 'logout':
+      if (LIVE)
+        return guard(() => request('logout').then(signOut).catch(inform))
       guard(() => {
         sessionStorage.setItem('loggedOut', '1')
         login()
@@ -1036,9 +1173,13 @@ function act(a, i) {
     case 'delete':
       confirm(
         '删除订阅',
-        file.name + ' 将移至回收站，模拟链接失效。未发布的修改将丢失。',
+        file.name +
+          (LIVE
+            ? ' 将移至回收站，现有链接将停止下载，未发布修改将丢失。'
+            : ' 将移至回收站，模拟链接失效。未发布的修改将丢失。'),
         '删除订阅',
         () => {
+          if (LIVE) return saveLive('delete', file)
           file.deleted = true
           if (!persist()) {
             file.deleted = false
@@ -1062,6 +1203,7 @@ function act(a, i) {
       )
       break
     case 'restore':
+      if (LIVE) return saveLive('restore', files[i])
       files[i].deleted = false
       if (!persist()) {
         files[i].deleted = true
@@ -1086,6 +1228,24 @@ function act(a, i) {
       )
       break
     case 'revert':
+      if (LIVE)
+        return guard(async () => {
+          try {
+            const item = await request('history', {
+              name: file.name,
+              rev: file.rev,
+              version: file.history[i].rev,
+            })
+            close()
+            source = item.source
+            raw = !parsed()
+            reset()
+            render()
+            toast('已恢复为草稿，发布后生效')
+          } catch (e) {
+            inform(e)
+          }
+        })
       guard(() => {
         close()
         source = file.history[i].source
@@ -1104,10 +1264,14 @@ function act(a, i) {
     case 'copy':
       navigator.clipboard
         .writeText(link(file))
-        .then(() => toast('已复制示例链接，仅供预览'))
+        .then(() =>
+          toast(
+            LIVE ? '已复制订阅链接，请妥善保管' : '已复制示例链接，仅供预览',
+          ),
+        )
         .catch(() =>
           modal(
-            '示例链接',
+            LIVE ? '订阅链接' : '示例链接',
             field('请手动复制', 'url', link(file), 'text', 'readonly'),
           ),
         )
@@ -1199,5 +1363,19 @@ window.onbeforeunload = (e) => {
     e.returnValue = true
   }
 }
-if (sessionStorage.getItem('loggedOut')) login()
+if (LIVE) {
+  window.addEventListener('subdeck-logout', signOut)
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) location.reload()
+  })
+  request('list')
+    .then((result) => {
+      files = result.files
+      selectFile(live()[0])
+    })
+    .catch((e) => {
+      login()
+      if (e.message !== '请重新登录') inform(e)
+    })
+} else if (sessionStorage.getItem('loggedOut')) login()
 else selectFile(live()[0])

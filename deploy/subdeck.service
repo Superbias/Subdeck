@@ -1,0 +1,30 @@
+[Unit]
+Description=Subdeck Mihomo subscription manager
+After=local-fs.target
+
+[Service]
+User=subdeck
+Group=www-data
+WorkingDirectory=/opt/subdeck/app
+EnvironmentFile=/etc/subdeck/origin
+Environment=SUBDECK_ROOT=/var/lib/subdeck
+Environment=SUBDECK_FILES=/var/lib/subdeck/subscriptions
+Environment=SUBDECK_APP=/opt/subdeck/app
+ExecStart=/usr/bin/node /opt/subdeck/app/server.cjs
+Restart=on-failure
+RestartSec=3
+RuntimeDirectory=subdeck
+RuntimeDirectoryMode=0750
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/subdeck
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
+MemoryMax=768M
+
+[Install]
+WantedBy=multi-user.target

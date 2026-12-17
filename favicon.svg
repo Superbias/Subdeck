@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Subdeck</title>
+  <defs>
+    <linearGradient id="blue" x1="12%" y1="0%" x2="80%" y2="100%">
+      <stop stop-color="#398cff"/>
+      <stop offset=".58" stop-color="#2261ef"/>
+      <stop offset="1" stop-color="#163dc6"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="url(#blue)"/>
+  <path fill="#72e2ff" d="M8 39 16 35 32 43 48 35 56 39 32 52Z"/>
+  <path fill="#fff" d="M8 24 32 11 56 24 32 37Z"/>
+  <path fill="#b4f1ff" d="M8 24 32 28 56 24 32 37Z"/>
+</svg>

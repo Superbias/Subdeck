@@ -1,9 +1,10 @@
 {
-  "name": "subdeck-prototype",
+  "name": "subdeck",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
+    "build:server": "node build.mjs --server",
     "test": "node --test protocol-tests.mjs"
   },
   "dependencies": {
@@ -12,8 +13,8 @@
     "lucide": "^1.93.0",
     "yaml": "^2.9.1"
   },
-  "version": "0.1.0-alpha.1",
-  "description": "Offline Mihomo subscription editor prototype with Native SMP3 support",
+  "version": "0.2.0",
+  "description": "Self-hosted Mihomo subscription manager and offline editor with Native SMP3 support",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Superbias/Subdeck.git"
