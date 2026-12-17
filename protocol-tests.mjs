@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { fromLink } from './share.js'
+import { checkChains, verifyNode, titles, groups, fresh } from './protocols.js'
+import { samples, parse, validate } from './model.js'
+
+test('27 entries have unique fields', () => {
+  assert.equal(Object.keys(titles).length, 27)
+  for (const t of Object.keys(titles)) {
+    const keys = groups(fresh(t)).flatMap((g) => g.fields.map((f) => f.key))
+    assert.equal(keys.length, new Set(keys).size, t)
+    assert.ok(keys.includes('name'))
+  }
+})
+test('Both examples pass basic validation', () => {
+  for (const f of samples()) validate(parse(f.source).data)
+})
+test('Leg, fallback, dialer and policy loops', () => {
+  const a = { name: 'a', legs: [{ proxy: 'b' }] },
+    b = { name: 'b' }
+  checkChains([a, b])
+  assert.throws(() => checkChains([a]), /不存在/)
+  assert.throws(() => checkChains([a, { ...b, 'leg1-fallback': 'a' }]), /循环/)
+  assert.throws(
+    () =>
+      checkChains(
+        [a, { ...b, 'dialer-proxy': 'g' }],
+        [{ name: 'g', proxies: ['a'] }],
+      ),
+    /循环/,
+  )
+  assert.throws(
+    () =>
+      verifyNode({
+        ...fresh('smp3'),
+        name: 'a',
+        server: 'demo.org',
+        password: 'demo',
+      }),
+    /链路/,
+  )
+  assert.throws(
+    () =>
+      verifyNode({
+        ...fresh('http'),
+        name: 'a',
+        server: 'demo.org',
+        port: 70000,
+      }),
+    /端口/,
+  )
+})
+test('Local share parsers', () => {
+  const b64 = (s) => Buffer.from(s).toString('base64url')
+  const id = '00000000-0000-4000-8000-000000000001'
+  const cases = [
+    ['ss://' + b64('aes-256-gcm:test') + '@example.org:443#ss', 'ss'],
+    [
+      'vmess://' +
+        b64(
+          JSON.stringify({
+            id,
+            add: 'example.org',
+            net: 'grpc',
+            port: 443,
+            ps: 'VM',
+          }),
+        ),
+      'vmess',
+    ],
+    [
+      'vless://' +
+        id +
+        '@example.org:443?type=ws&security=reality&pbk=test&sid=0001&path=%2Fproxy#Foo',
+      'vless',
+    ],
+    ['http://user:secret@example.org:8080', 'http'],
+    ['https://example.org', 'http'],
+    ['socks5://example.org:1080', 'socks5'],
+    ['anytls://test@example.org:443', 'anytls'],
+    ['tuic://' + id + ':test@example.org:443', 'tuic'],
+    ['trojan://test@example.org:443?sni=example.org', 'trojan'],
+    ['hy2://test@example.org:443', 'hysteria2'],
+  ]
+  for (const [uri, t] of cases) {
+    const m = fromLink(uri)
+    assert.equal(m.type, t)
+    verifyNode(m)
+  }
+  assert.equal(fromLink(cases[2][0])['reality-opts']['short-id'], '0001')
+  assert.throws(() => fromLink('https://example.org?unsupported=true'))
+})
+
+const smp = (n, extra = {}) => ({
+  ...fresh('smp3'),
+  name: 'multi',
+  server: 'example.com',
+  password: 'demo',
+  legs: Array.from({ length: n }, (_, i) => ({ proxy: 'child' + i })),
+  ...extra,
+})
+test('Native SMP3 stream and UDP leg limits', () => {
+  for (const n of [1, 2, 3, 16, 256])
+    verifyNode(smp(n, { 'max-active-legs': n }))
+  verifyNode(smp(2, { udp: { enabled: true, mode: 'stripe' } }))
+  verifyNode(smp(3, { 'bandwidth-mbps': [15, 0], 'startup-preferred-leg': 2 }))
+  for (const n of [0, 17, 257]) assert.throws(() => verifyNode(smp(n)))
+  assert.throws(() => verifyNode(smp(3, { udp: { enabled: true } })), /UDP/)
+  assert.throws(() => verifyNode(smp(3, { 'max-active-legs': 2 })), /上限/)
+  assert.throws(
+    () => verifyNode(smp(2, { 'startup-preferred-leg': 2 })),
+    /startup-preferred-leg/,
+  )
+  assert.throws(
+    () => verifyNode(smp(2, { 'leg1-fallback': 'child0' })),
+    /备用代理/,
+  )
+  assert.throws(() => verifyNode(smp(1, { 'leg1-fallback': 'b' })), /单链路/)
+  assert.throws(
+    () => verifyNode(smp(1, { legs: [{ proxy: 'multi' }] })),
+    /自身/,
+  )
+  assert.throws(
+    () => verifyNode(smp(2, { legs: [{ proxy: 'x' }, { proxy: 'x' }] })),
+    /重复/,
+  )
+  assert.throws(() => checkChains([smp(1)], [{ name: 'child0' }]), /子代理/)
+})
+test('Scheduler dependencies, rescue and duration boundaries', () => {
+  verifyNode(
+    smp(2, {
+      'startup-policy': 'preferred',
+      'startup-grace': '10s',
+      'redial-interval': '100ms',
+      'bounded-rescue-budget-basis-points': 909,
+      udp: {
+        enabled: true,
+        'idle-timeout': '1m30s',
+        'max-datagram-size': 16384,
+      },
+    }),
+  )
+  for (const options of [
+    { 'capacity-mode': 'dynamic', 'scheduler-mode': 'adaptive' },
+    { 'activation-mode': 'dynamic', 'scheduler-mode': 'static' },
+    { 'hol-mode': 'completion', 'scheduler-mode': 'static' },
+    { 'path-aware-mode': 'disabled', 'experimental-path-aware': true },
+    { 'bounded-rescue-budget-basis-points': 101 },
+    { 'bounded-rescue-burst-bytes': 4097, 'chunk-size': 4096 },
+    { 'startup-grace': '10.01s' },
+    { 'redial-interval': '99ms' },
+    { 'ack-interval': '20' },
+    { 'bandwidth-mbps': [1.2] },
+    { udp: true },
+    { udp: { mode: 'bad' } },
+    { udp: { 'max-datagram-size': 16385 } },
+    { udp: { 'idle-timeout': '2s' } },
+    { udp: { 'max-datagram-size': 512, 'adaptive-duplicate-threshold': 513 } },
+  ])
+    assert.throws(() => verifyNode(smp(2, options)), JSON.stringify(options))
+})

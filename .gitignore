@@ -1,0 +1,12 @@
+node_modules/
+.local/
+.env
+.env.*
+__pycache__/
+.venv/
+/Subdeck.html
+/SHA256SUMS
+/*.png
+/*.yml
+/*.yaml
+*.log

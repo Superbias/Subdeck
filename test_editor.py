@@ -1,0 +1,65 @@
+from playwright.sync_api import sync_playwright
+from pathlib import Path
+pw=sync_playwright().start()
+br=pw.chromium.launch()
+p=br.new_page(viewport={"width":1440,"height":960})
+errors=[]
+p.on('pageerror',lambda e:errors.append(str(e)))
+p.on('console',lambda m:print(m.text[:200]) if m.type in ["warning","error"] else None)
+p.set_default_timeout(8000)
+p.goto(Path("Subdeck.html").resolve().as_uri())
+def click(act):p.locator('[data-act="'+act+'"]').first.click()
+
+def node(act):p.locator('[data-node="'+act+'"]').first.click()
+def submit():
+ p.locator("dialog .foot button:last-child").click()
+ assert not p.locator('#error').inner_text(),p.locator('#error').inner_text()
+def fill(n,v):p.locator('dialog [name="'+n+'"]').fill(v)
+def choose(n,v):p.locator('dialog [name="'+n+'"]').select_option(v)
+def yaml():return p.locator('#node-yaml').input_value()
+click('new');fill('name','test');submit()
+click('add')
+allTypes=p.locator('.tile').evaluate_all('(els)=>els.map(e=>e.dataset.node.split(":")[1])')
+assert len(allTypes)==27
+for i,t in enumerate(allTypes):
+ if i:click('add')
+ node('choose:'+t)
+ for el in p.locator('.nodefield input').all():
+  key=el.get_attribute('name')
+  if key=='name':el.fill('Node-'+t)
+  elif key=='server':el.fill('node.example.com')
+  elif key in ['uuid','key','network-name','network','username','public-key','private-key','psk','password','target-rematch-name','ip','auth-str']:
+   el.fill('00000000-0000-4000-8000-000000000000' if key=='uuid' else 'example')
+ if t=='smp3':
+  p.locator('#leg0').select_option('Node-vless');p.locator('#leg1').select_option('Node-vmess')
+  p.locator('#mbps0').fill('60');p.locator('#mbps1').fill('70')
+  choose('leg1-fallback','Node-trojan')
+  node('legAdd');node('legDel:2')
+ for a in ['tab:1','tab:2','tab:3']:
+  if p.locator('[data-node="'+a+'"]').count():node(a)
+  if a=='tab:1' and t=='vless':
+   choose('network','ws');fill('ws-opts.path','/test');fill('reality-opts.public-key','testkey');fill('reality-opts.short-id','0001')
+  if a=='tab:2' and t=='vless':
+   choose('smux.enabled','true');fill('smux.max-connections','2')
+ print(t,flush=True)
+ if t=='vless':assert '/test' in yaml() and '0001' in yaml() and 'max-connections: 2' in yaml(),yaml()
+ assert 'Node-'+t in yaml()
+ node('tab:0');submit()
+ assert not p.locator('dialog[open]').count()
+click('save');submit()
+click('prev');click('prev');click('edit:0');fill('name','renamed');submit()
+click('edit:8');node('tab:3');assert 'leg1-fallback: Node-trojan' in yaml() and 'proxy: renamed' in yaml(),yaml()
+click('close')
+click('duplicate:0');submit()
+click('importNode')
+p.locator('#uri').fill('vless://00000000-0000-4000-8000-000000000001@example.org:443?type=ws&security=reality&pbk=test&sid=0001&path=%2Fproxy#Foo')
+submit();node('tab:3');assert '/proxy' in yaml();submit()
+click('importNode');p.locator('#uri').fill('name: custom\ntype: test\nnew-field:\n  - extra: kept # preserve')
+submit();fill('name','new-name');node('tab:3');assert 'kept # preserve' in yaml();submit()
+click('save');submit();p.reload();click('open:2')
+click('yaml');s=p.locator('#source').input_value()
+assert 'kept # preserve' in s and 'new-name' in s and 'Foo' in s
+print('OK')
+assert not errors,errors
+br.close()
+pw.stop()
