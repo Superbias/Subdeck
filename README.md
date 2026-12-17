@@ -2,7 +2,7 @@
 
 自托管的 Mihomo 订阅管理台，支持可视化表单、YAML 源码和 Native SMP3 多链路配置。可以在浏览器里创建、编辑、发布、删除和恢复订阅，也可以单独下载离线演示版。
 
-**[服务器安装包](https://github.com/Superbias/Subdeck/releases/download/v0.4.2/subdeck-0.4.2.tar.gz)** · [发布说明与校验值](https://github.com/Superbias/Subdeck/releases/tag/v0.4.2) · [离线演示版](https://github.com/Superbias/Subdeck/releases/download/v0.4.2/Subdeck.html) · [移动端预览](https://github.com/Superbias/Subdeck/blob/v0.4.2/docs/screenshots/mobile.png)
+**[服务器安装包](https://github.com/Superbias/Subdeck/releases/download/v0.4.3/subdeck-0.4.3.tar.gz)** · [发布说明与校验值](https://github.com/Superbias/Subdeck/releases/tag/v0.4.3) · [离线演示版](https://github.com/Superbias/Subdeck/releases/download/v0.4.3/Subdeck.html) · [移动端预览](https://github.com/Superbias/Subdeck/blob/v0.4.3/docs/screenshots/mobile.png)
 
 ## 安装到新服务器
 
@@ -20,18 +20,18 @@
 在有 curl 的机器上执行，或从 Release 下载安装包和 SHA256SUMS 后上传。已编译的安装包无需 npm 或 Docker。
 
 ```sh
-base=https://github.com/Superbias/Subdeck/releases/download/v0.4.2
-curl -fLO "$base/subdeck-0.4.2.tar.gz"
+base=https://github.com/Superbias/Subdeck/releases/download/v0.4.3
+curl -fLO "$base/subdeck-0.4.3.tar.gz"
 curl -fLO "$base/SHA256SUMS"
-grep '  subdeck-0.4.2.tar.gz$' SHA256SUMS | sha256sum -c -
-tar -xzf subdeck-0.4.2.tar.gz
-cd subdeck-0.4.2
+grep '  subdeck-0.4.3.tar.gz$' SHA256SUMS | sha256sum -c -
+tar -xzf subdeck-0.4.3.tar.gz
+cd subdeck-0.4.3
 ```
 
 也可以直接从源码安装。以下命令代替上面的下载和解压步骤，安装器会用锁文件自动构建，需要能访问 npm。
 
 ```sh
-git clone --branch v0.4.2 --depth 1 https://github.com/Superbias/Subdeck.git
+git clone --branch v0.4.3 --depth 1 https://github.com/Superbias/Subdeck.git
 cd Subdeck
 ```
 
@@ -83,6 +83,8 @@ sudo cat /etc/subdeck/initial-password
 在可视化编辑器删除节点时，确认框会预览关联变更。确认后从策略组移除该节点，删除以它为出站目标的规则和子规则，清除监听器、链式代理、隧道、代理及规则提供者和常见 DNS 地址中的代理引用。SMP3 同步移除关联链路、对应带宽和失效的备用配置，并调整启动链路编号。
 
 修改先进入草稿。移除引用可能让流量改用后续规则、默认出口或直连。请核对 YAML，尤其是自定义字段。没有动态成员来源的空组、没有链路的 SMP3 节点需要补充成员或删除后再发布。
+
+在「策略组」中新建或编辑组时，可拖动左侧手柄，或用上下箭头调整组内成员顺序。下方搜索可添加节点或其他策略组，新增成员排在末尾。点击「应用修改」写入 YAML 草稿，确认顺序后「保存并发布」。这里只能排序显式列出的成员，动态提供者返回的节点由提供者管理。
 
 ## 订阅安全
 

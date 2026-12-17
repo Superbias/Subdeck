@@ -778,15 +778,46 @@ label select {
   color: #1c2c45;
   font-weight: 400;
 }
-.members label,
 .inline {
   flex-direction: row;
   align-items: center;
 }
-.members {
-  gap: 10px;
+.member-editor h4 { margin-bottom: 5px; }
+.member-editor output { color: var(--blue); margin-left: 4px; }
+.member-editor p, .member-editor small { color: var(--sub); font-size: 12px; }
+.member-editor ol {
+  list-style: none; margin: 12px 0; padding: 0;
+  border: 1px solid var(--border); border-radius: 10px;
+  max-height: 245px; overflow: auto;
 }
-.members input,
+.member-editor ol:empty::after {
+  content: '从下方添加成员'; display: block; text-align: center;
+  color: var(--sub); padding: 14px; font-size: 13px;
+}
+.member-editor li {
+  display: flex; align-items: center; gap: 3px; padding: 5px;
+  background: white; font-size: 13px;
+}
+.member-editor li + li { border-top: 1px solid var(--border); }
+.member-editor li:hover { background: #f6f9ff; }
+.member-editor .drop-before { box-shadow: inset 0 2px var(--blue); }
+.member-editor .drop-after { box-shadow: inset 0 -2px var(--blue); }
+.member-editor .grip { cursor: grab; padding: 7px 4px; color: #8997ac; }
+.member-editor .grip svg { pointer-events: none; }
+.member-editor li small { min-width: 2ch; font-variant-numeric: tabular-nums; }
+.member-editor strong { flex: 1; overflow-wrap: anywhere; font-weight: 500; }
+.member-editor .icon {
+  width: 32px; height: 32px; flex-shrink: 0; background: transparent;
+  border: 0; box-shadow: none; color: #526581;
+}
+.member-editor .icon:enabled:hover { color: var(--blue); background: #e9f1ff; }
+.member-editor .icon[data-move=remove]:hover { color: #cf344c; background: #ffedef; }
+.member-editor input { width: 100%; }
+.members { gap: 7px; margin-top: 10px; max-height: 170px; overflow: auto; }
+.members button {
+  display: block; text-align: left; white-space: normal; overflow-wrap: anywhere;
+  height: auto; padding: 9px; min-width: 0; font-size: 13px;
+}
 .inline input {
   width: 16px;
   height: 16px;

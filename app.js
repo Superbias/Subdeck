@@ -41,6 +41,7 @@ import {
   Globe,
   ArrowUp,
   ArrowDown,
+  GripVertical,
   ShieldCheck,
   PanelLeftClose,
   CircleHelp,
@@ -57,7 +58,7 @@ import {
   Boxes,
   CircleDot,
 } from 'lucide'
-import { stringify } from 'yaml'
+import { isSeq, stringify } from 'yaml'
 import {
   keys,
   blank,
@@ -106,6 +107,7 @@ const icons = {
   Globe,
   ArrowUp,
   ArrowDown,
+  GripVertical,
   ShieldCheck,
   PanelLeftClose,
   CircleHelp,
@@ -597,6 +599,116 @@ function openNode(index, duplicate = false, importing = false) {
     },
   })
 }
+function memberEditor(selected, excluded) {
+  const area = $('.member-editor')
+  const rows = area.querySelector('ol')
+  const choices = area.querySelector('.members')
+  const search = area.querySelector('input')
+  const candidates = [
+    ...new Set([...selected.map((x) => x.name), ...policies()]),
+  ].filter((n) => n !== excluded)
+  function options() {
+    const picked = new Set(selected.map((x) => x.name))
+    const query = search.value.trim().toLowerCase()
+    choices.innerHTML =
+      candidates
+        .map((n, i) =>
+          picked.has(n) || !n.toLowerCase().includes(query)
+            ? ''
+            : `<button type="button" data-add="${i}">＋ ${esc(n)}</button>`,
+        )
+        .join('') || '<small>没有可添加的成员</small>'
+  }
+  function renderOrder() {
+    area.querySelector('output').textContent = selected.length
+    rows.innerHTML = selected
+      .map(({ name }, i) => {
+        const control = (action, label, icon, disabled = false) =>
+          `<button type="button" class="icon" data-move="${action}" aria-label="${label} ${esc(name)}" title="${label}" ${disabled ? 'disabled' : ''}>${ic(icon, 16)}</button>`
+        return `<li data-row="${i}"><span class="grip" draggable="true" title="拖动排序">${ic('grip-vertical')}</span><small>${i + 1}</small><strong>${esc(name)}</strong>${control('up', '上移', 'arrow-up', i === 0)}${control('down', '下移', 'arrow-down', i === selected.length - 1)}${control('remove', '移除', 'x')}</li>`
+      })
+      .join('')
+    paint()
+  }
+  function move(from, to) {
+    if (from === to || to < 0 || to >= selected.length) return
+    const [item] = selected.splice(from, 1)
+    selected.splice(to, 0, item)
+    const row = rows.children[from]
+    const target = rows.children[to]
+    if (to < from) target.before(row)
+    else target.after(row)
+    for (let i = Math.min(from, to); i <= Math.max(from, to); i++) {
+      const entry = rows.children[i]
+      entry.dataset.row = i
+      entry.querySelector('small').textContent = i + 1
+      entry.querySelector('[data-move=up]').disabled = i === 0
+      entry.querySelector('[data-move=down]').disabled =
+        i === selected.length - 1
+    }
+    row
+      .querySelector(
+        '[data-move="' + (to < from ? 'up' : 'down') + '"]:enabled',
+      )
+      ?.focus({ preventScroll: true })
+    row.scrollIntoView({ block: 'nearest' })
+  }
+  rows.onclick = (e) => {
+    const action = e.target.closest('button')?.dataset.move
+    if (!action) return
+    const i = Number(e.target.closest('li').dataset.row)
+    if (action === 'remove') {
+      selected.splice(i, 1)
+      renderOrder()
+      options()
+    } else move(i, i + (action === 'up' ? -1 : 1))
+  }
+  let drag = null
+  rows.ondragstart = (e) => {
+    if (!e.target.closest('.grip')) return e.preventDefault()
+    drag = Number(e.target.closest('li').dataset.row)
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('text/plain', String(drag))
+  }
+  function clearDrag() {
+    rows
+      .querySelector('.drop-before,.drop-after')
+      ?.classList.remove('drop-before', 'drop-after')
+  }
+  rows.ondragover = (e) => {
+    const row = e.target.closest('li')
+    if (drag === null || !row) return
+    e.preventDefault()
+    clearDrag()
+    const to = Number(row.dataset.row)
+    if (to !== drag) row.classList.add(to < drag ? 'drop-before' : 'drop-after')
+  }
+  rows.ondragend = () => {
+    drag = null
+    clearDrag()
+  }
+  rows.ondrop = (e) => {
+    e.preventDefault()
+    const row = e.target.closest('li')
+    clearDrag()
+    if (drag !== null && row) move(drag, Number(row.dataset.row))
+    drag = null
+  }
+  search.oninput = options
+  search.onkeydown = (e) => {
+    if (e.key === 'Enter') e.preventDefault()
+  }
+  choices.onclick = (e) => {
+    const button = e.target.closest('button[data-add]')
+    if (!button) return
+    selected.push({ name: candidates[button.dataset.add] })
+    renderOrder()
+    rows.scrollTop = rows.scrollHeight
+    options()
+  }
+  renderOrder()
+  options()
+}
 function entry(index) {
   if (section === 0) return openNode(index)
   if (section === 2) return editRule(index)
@@ -617,6 +729,10 @@ function entry(index) {
         proxy: 'DIRECT',
       },
     ][section]
+  const selected =
+    section === 1
+      ? (model.proxies || []).map((name, original) => ({ name, original }))
+      : []
   let fields
   function form() {
     fields = []
@@ -688,15 +804,11 @@ function entry(index) {
     add(model)
     const members =
       section === 1
-        ? `<h4>组内成员</h4><div class="members">${[
-            ...new Set([...(model.proxies || []), ...policies()]),
-          ]
-            .filter((n) => n !== model.name)
-            .map(
-              (n) =>
-                `<label><input type="checkbox" name="member" value="${esc(n)}" ${model.proxies?.includes(n) ? 'checked' : ''}>${esc(n)}</label>`,
-            )
-            .join('')}</div>`
+        ? `<section class="member-editor"><h4>组内成员 <output></output></h4>
+          <p>拖动左侧手柄或点击上下箭头排序，新增成员排在末尾。</p>
+          <ol aria-label="成员顺序"></ol>
+          <input type="search" placeholder="搜索可添加的节点或策略组" aria-label="搜索可添加成员">
+          <div class="members"></div></section>`
         : ''
     return (
       `<div class="grid">${parts.join('')}</div>${members}` +
@@ -736,10 +848,20 @@ function entry(index) {
     )
       throw Error('名称不能为空、重复或包含逗号')
     if (section === 1) {
-      const members = fd.getAll('member')
+      const members = selected.map((item) => item.name)
       if (!members.length && !dynamicMembers(model))
         throw Error('请选择至少一个成员')
-      updates.push({ p: ['proxies'], value: members })
+      if (adding) model.proxies = members
+      else if (JSON.stringify(members) !== JSON.stringify(old.proxies || [])) {
+        const path = [k, index, 'proxies']
+        const seq = doc.getIn(path)
+        if (isSeq(seq)) {
+          // Move existing YAML nodes with their comments and quoting intact.
+          seq.items = selected.map(({ name, original }) =>
+            original === undefined ? doc.createNode(name) : seq.items[original],
+          )
+        } else doc.setIn(path, doc.createNode(members))
+      }
     }
     if (adding) {
       for (const { p, value } of updates) {
@@ -764,6 +886,7 @@ function entry(index) {
     apply,
     true,
   )
+  if (section === 1) memberEditor(selected, old?.name)
   if (adding)
     $('dialog form').onchange = (e) => {
       if (e.target.name !== 'type') return
@@ -781,6 +904,7 @@ function entry(index) {
       else model.type = t
       model.name = name
       $('.body').innerHTML = form()
+      if (section === 1) memberEditor(selected)
     }
 }
 function editRule(index) {

@@ -95,6 +95,51 @@ click('rotate-link')
 p.locator('dialog input[required]').check()
 submit()
 assert not p.locator('dialog[open]').count()
+order_fixture = """proxies:
+  - {name: HK, type: direct}
+proxy-groups:
+  - name: Group
+    type: select
+    proxies:
+      - HK # keep node comment
+      - DIRECT
+      - REJECT
+rules: ['MATCH,Group']
+"""
+p=br.new_page(viewport={"width":1280,"height":900})
+p.set_default_timeout(5000)
+p.on('pageerror',lambda e:errors.append(str(e)))
+p.goto(Path('Subdeck.html').resolve().as_uri())
+click('yaml');p.locator('#source').fill(order_fixture)
+click('visual');click('section:1');click('edit:0')
+def members():return p.locator('.member-editor li strong').all_text_contents()
+def move_member(i,a):p.locator('.member-editor li').nth(i).locator('[data-move="'+a+'"]').click()
+assert members()==['HK','DIRECT','REJECT']
+assert p.locator('[data-move=up]').first.is_disabled()
+assert p.locator('[data-move=down]').last.is_disabled()
+move_member(0,'down');assert members()==['DIRECT','HK','REJECT']
+click('close');click('edit:0')
+assert members()==['HK','DIRECT','REJECT']
+p.locator('.grip').first.drag_to(p.locator('.member-editor li').last)
+assert members()==['DIRECT','REJECT','HK'],members()
+submit();click('yaml')
+text=p.locator('#source').input_value()
+assert text.index('- DIRECT')<text.index('- REJECT')<text.index('- HK # keep node comment')
+click('save');submit();p.reload();click('section:1');click('edit:0')
+assert members()==['DIRECT','REJECT','HK']
+p.set_viewport_size({'width':375,'height':812})
+move_member(2,'up');move_member(0,'remove')
+p.locator('.member-editor input').fill('direct')
+p.locator('.members button').click()
+assert members()==['HK','REJECT','DIRECT']
+assert p.locator('dialog .body').evaluate('(el)=>el.scrollWidth<=el.clientWidth')
+click('close');click('add')
+for name in ('HK','DIRECT'):
+ p.locator('.members button').filter(has_text=name).first.click()
+move_member(1,'up');choose('type','fallback')
+assert members()==['DIRECT','HK']
+fill('v0','Ordered');submit()
+click('edit:1');assert members()==['DIRECT','HK']
 print('OK')
 assert not errors,errors
 br.close()
