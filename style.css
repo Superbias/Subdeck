@@ -367,6 +367,47 @@ h1 {
 .metadata span {
   color: #596b87;
 }
+.metadata { flex-wrap: wrap; }
+.access-btn {
+  height: 28px;
+  padding: 0 9px;
+  gap: 5px;
+  color: var(--blue);
+  font-size: 12px;
+  background: #ffffffbd;
+  border-color: #d1e0fc;
+}
+.access-form { display: grid; gap: 15px; }
+.access-name, .access-toggle, .access-confirm {
+  display: flex;
+  flex-direction: row;
+  gap: 8px;
+  align-items: center;
+}
+.access-name {
+  color: #205ad0;
+  background: #eff5ff;
+  border-radius: 10px;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.access-name small, .access-toggle input { margin-left: auto; flex-shrink: 0; }
+.access-form .access-toggle input { width: 18px; height: 18px; accent-color: var(--blue); cursor:pointer; }
+.access-form small { font-size: 12px; font-weight: 400; line-height: 1.6; color: var(--sub); }
+.access-toggle + small { margin-top: -10px; }
+.access-form input, .access-form label { min-width: 0; }
+.access-form textarea {
+  width: 100%; min-height: 76px; resize: vertical; padding: 9px 11px;
+  font: 13px/1.55 Consolas, monospace; border: 1px solid var(--border); border-radius: 8px;
+}
+.access-form summary { cursor: pointer; color: var(--blue); font-size: 13px; }
+.access-log { max-height: 190px; overflow: auto; margin-top: 10px; font-size: 12px; color: var(--sub); }
+.access-log > div { display: flex; gap: 8px; flex-wrap: wrap; padding: 9px 0; border-top: 1px solid var(--border); }
+.access-log em { margin-left:auto; color: #b44720; font-style: normal; }
+.access-log em.ok { color: #087d5e; }
+.access-danger { border-top: 1px solid var(--border); padding-top: 6px; }
+.access-danger button { padding-left: 0; }
+.access-confirm { margin-top: 18px; }
 .workspace {
   padding: 0 var(--pad) 36px;
   max-width: 1700px;

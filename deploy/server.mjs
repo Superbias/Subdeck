@@ -5,6 +5,7 @@ import { isIPv4 } from 'node:net'
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
 import { parse, validate } from '../model.js'
+import { defaults, policy, decision, clientAddress, mask } from './access.mjs'
 
 const base = process.env.SUBDECK_ROOT || '/state',
   directory = process.env.SUBDECK_FILES || '/subscriptions'
@@ -93,7 +94,7 @@ function inventory() {
   let changed = !fs.existsSync(manifest)
   for (const d of fs.readdirSync(directory, { withFileTypes: true })) {
     if (!d.isFile() || !safeName(d.name) || idx[d.name]) continue
-    idx[d.name] = { url: legacy[d.name] || '/s/' + token(), history: [] }
+    idx[d.name] = { url: '/s/' + token(), history: [] }
     changed = true
   }
   if (changed) saveIndex(idx)
@@ -110,7 +111,7 @@ function list() {
   const out = []
   for (const [name, meta] of Object.entries(inventory())) {
     const f = current(name, meta)
-    if (f) out.push({ name, url: meta.url, history: meta.history, ...f })
+    if (f) out.push({ name, ...accessInfo(meta), history: meta.history, ...f })
   }
   return out
 }
@@ -136,7 +137,29 @@ function collect(idx, versions) {
     if (!keep.has(rev) && /^[a-f0-9]{64}$/.test(rev))
       fs.rmSync(path.join(base, rev + '.snapshot'), { force: true })
 }
-function mutate(action, { name, rev, source, version }) {
+function accessInfo(meta) {
+  const access = meta.access ?? defaults
+  return {
+    url: meta.url,
+    access,
+    accessRev: digest(JSON.stringify([meta.url, access])),
+  }
+}
+const logPath = (name) => path.join(base, digest(name) + '.access.json')
+function records(name) {
+  const file = logPath(name)
+  return fs.existsSync(file) ? json(file) : []
+}
+function logDownload(name, ip, method, result) {
+  try {
+    const entries = records(name)
+    entries.unshift({ at: Date.now(), ip: mask(ip), method, result })
+    atomic(logPath(name), JSON.stringify(entries.slice(0, 100)))
+  } catch {
+    console.error('Could not update download history')
+  }
+}
+function mutate(action, { name, rev, source, version, access, accessRev }) {
   const dest = activePath(name)
   const idx = inventory()
   const meta = idx[name]
@@ -158,6 +181,28 @@ function mutate(action, { name, rev, source, version }) {
     }
   } else {
     requireThat(meta, 404, '找不到订阅')
+    if (action === 'records') return { records: records(name) }
+    if (action === 'access' || action === 'rotate') {
+      requireThat(!meta.trash && fs.existsSync(dest), 404, '订阅已删除')
+      requireThat(
+        accessRev === accessInfo(meta).accessRev,
+        409,
+        '链接或安全设置已变化，请刷新页面后重试',
+      )
+      if (action === 'rotate') meta.url = '/s/' + token()
+      else {
+        const checked = policy(access)
+        requireThat(
+          checked,
+          400,
+          '请检查有效期和白名单，最多 100 条 IPv4、IPv6 或 CIDR 规则',
+        )
+        meta.access = checked
+        if (!checked.audit) fs.rmSync(logPath(name), { force: true })
+      }
+      saveIndex(idx)
+      return accessInfo(meta)
+    }
     const f = current(name, meta)
     requireThat(
       f && rev === f.rev,
@@ -343,15 +388,26 @@ function start() {
         res.setHeader('Content-Type', 'text/html; charset=utf-8')
         return res.end(html)
       }
+      const routePath = req.url.split('?')[0]
       if (
-        /^\/s\/[0-9a-f]{64}$/.test(req.url) &&
+        (/^\/s\/[0-9a-f]{64}$/.test(routePath) ||
+          Object.values(legacy).includes(routePath)) &&
         ['GET', 'HEAD'].includes(req.method)
       ) {
         const idx = json(manifest)
-        const hit = Object.entries(idx).find(([, m]) => m.url === req.url)
-        requireThat(hit, 404, 'Not found')
+        const hit = Object.entries(idx).find(([, m]) => m.url === routePath)
+        requireThat(hit && !hit[1].trash, 404, 'Not found')
+        const [name, meta] = hit
+        const rules = meta.access ?? defaults
+        const ip = clientAddress(req.headers['x-subdeck-ip'])
+        const result = decision(rules, ip, Date.now())
+        if (result !== 'allowed') {
+          if (rules.audit) logDownload(name, ip, req.method, result)
+          throw new Problem(404, 'Not found')
+        }
         const f = current(...hit)
         requireThat(f && !f.deleted, 404, 'Not found')
+        if (rules.audit) logDownload(name, ip, req.method, result)
         res.setHeader('Content-Type', 'application/yaml; charset=utf-8')
         res.setHeader(
           'Content-Disposition',

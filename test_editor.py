@@ -59,6 +59,23 @@ submit();fill('name','new-name');node('tab:3');assert 'kept # preserve' in yaml(
 click('save');submit();p.reload();click('open:2')
 click('yaml');s=p.locator('#source').input_value()
 assert 'kept # preserve' in s and 'new-name' in s and 'Foo' in s
+click('security')
+p.locator('dialog [name=enabled]').uncheck()
+fill('allow','192.0.2.1\n2001:db8::/32')
+submit()
+assert p.locator('.access-btn').inner_text()=='已暂停'
+assert p.locator('#source').input_value()==s
+p.set_viewport_size({'width':375,'height':812})
+click('security')
+assert not p.locator('dialog [name=enabled]').is_checked()
+assert p.locator('dialog [name=allow]').input_value().endswith('/32')
+assert p.locator('dialog .body').evaluate('(el)=>el.scrollWidth<=el.clientWidth')
+p.locator('dialog summary').click()
+p.locator('.access-log').get_by_text('暂无访问记录').wait_for()
+click('rotate-link')
+p.locator('dialog input[required]').check()
+submit()
+assert not p.locator('dialog[open]').count()
 print('OK')
 assert not errors,errors
 br.close()

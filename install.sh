@@ -176,7 +176,7 @@ else
   chmod 711 "$tmp"
   install -d "$tmp/build/deploy"
   cp package.json package-lock.json *.js build.mjs style.css favicon.svg "$tmp/build/"
-  cp deploy/{server.mjs,client.js} "$tmp/build/deploy/"
+  cp deploy/{server.mjs,client.js,access.mjs,security-ui.js} "$tmp/build/deploy/"
   chown -R nobody:nogroup "$tmp/build"
   (cd "$tmp/build"; runuser -u nobody -- env HOME="$PWD" npm ci --ignore-scripts --no-audit --no-fund
    runuser -u nobody -- env HOME="$PWD" node build.mjs --server)
@@ -275,18 +275,28 @@ health() {
 }
 if [[ $upgrade == yes ]]; then
   backup=$(mktemp -d "$root/backup.XXXXXXXX")
-  cp -a "$app" "$unit" "$backup/"
+  cp -a "$app" "$unit" "$site" "$backup/"
   echo "Previous application and unit saved to $backup"
   rollback() {
     trap - ERR
     echo 'Upgrade failed. Restoring previous application.' >&2
     install -m 644 "$backup"/app/{index.html,server.cjs} "$app/"
     install -m 644 "$backup/subdeck.service" "$unit"
+    install -m 644 "$backup/subdeck.conf" "$site"
+    nginx -t && systemctl reload nginx
     systemctl daemon-reload
     systemctl restart subdeck
     exit 1
   }
   trap rollback ERR
+  if ! grep -Fq 'proxy_set_header X-Subdeck-IP $remote_addr;' "$site"; then
+    sed '/location \^~ \/s\//,/^    }/ { /proxy_set_header Cookie "";/a\        proxy_set_header X-Subdeck-IP $remote_addr;
+    }' "$site" > "$tmp/updated-site"
+    grep -Fq 'proxy_set_header X-Subdeck-IP $remote_addr;' "$tmp/updated-site"
+    install -m 644 "$tmp/updated-site" "$site"
+    nginx -t
+    systemctl reload nginx
+  fi
 fi
 install -m 644 "$bundle"/{index.html,server.cjs} "$app/"
 install -m 644 deploy/subdeck.service "$unit"

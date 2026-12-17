@@ -2,7 +2,7 @@
 
 自托管的 Mihomo 订阅管理台，支持可视化表单、YAML 源码和 Native SMP3 多链路配置。可以在浏览器里创建、编辑、发布、删除和恢复订阅，也可以单独下载离线演示版。
 
-**[服务器安装包](https://github.com/Superbias/Subdeck/releases/download/v0.3.0/subdeck-0.3.0.tar.gz)** · [发布说明与校验值](https://github.com/Superbias/Subdeck/releases/tag/v0.3.0) · [离线演示版](https://github.com/Superbias/Subdeck/releases/download/v0.3.0/Subdeck.html) · [移动端预览](https://github.com/Superbias/Subdeck/blob/v0.3.0/docs/screenshots/mobile.png)
+**[服务器安装包](https://github.com/Superbias/Subdeck/releases/download/v0.4.0/subdeck-0.4.0.tar.gz)** · [发布说明与校验值](https://github.com/Superbias/Subdeck/releases/tag/v0.4.0) · [离线演示版](https://github.com/Superbias/Subdeck/releases/download/v0.4.0/Subdeck.html) · [移动端预览](https://github.com/Superbias/Subdeck/blob/v0.4.0/docs/screenshots/mobile.png)
 
 ## 安装到新服务器
 
@@ -20,18 +20,18 @@
 在有 curl 的机器上执行，或从 Release 下载安装包和 SHA256SUMS 后上传。已编译的安装包无需 npm 或 Docker。
 
 ```sh
-base=https://github.com/Superbias/Subdeck/releases/download/v0.3.0
-curl -fLO "$base/subdeck-0.3.0.tar.gz"
+base=https://github.com/Superbias/Subdeck/releases/download/v0.4.0
+curl -fLO "$base/subdeck-0.4.0.tar.gz"
 curl -fLO "$base/SHA256SUMS"
-grep '  subdeck-0.3.0.tar.gz$' SHA256SUMS | sha256sum -c -
-tar -xzf subdeck-0.3.0.tar.gz
-cd subdeck-0.3.0
+grep '  subdeck-0.4.0.tar.gz$' SHA256SUMS | sha256sum -c -
+tar -xzf subdeck-0.4.0.tar.gz
+cd subdeck-0.4.0
 ```
 
 也可以直接从源码安装。以下命令代替上面的下载和解压步骤，安装器会用锁文件自动构建，需要能访问 npm。
 
 ```sh
-git clone --branch v0.3.0 --depth 1 https://github.com/Superbias/Subdeck.git
+git clone --branch v0.4.0 --depth 1 https://github.com/Superbias/Subdeck.git
 cd Subdeck
 ```
 
@@ -79,6 +79,24 @@ sudo cat /etc/subdeck/initial-password
 2. 点击「新建订阅」，输入文件名并确认。创建后即可复制随机链接。可视化编辑节点或粘贴完整 YAML，点击「保存并发布」更新同一链接。
 3. 客户端使用管理页复制出的链接，例如 `https://sub.example.com/s/<随机令牌>` 或 `http://192.168.1.10:8080/s/<随机令牌>`。浏览器不支持自动复制时可手动复制。**持有链接即可下载完整订阅**，请保护链接，避免上游代理记录或缓存请求。新文件自动生效，无需逐个修改 Nginx。
 4. 保留最近 3 个历史版本。移入回收站后原链接返回 404，恢复后同一链接重新生效。单个文件最大 4 MiB。
+
+## 订阅安全
+
+选中订阅，在文件名下点击盾牌按钮，或从「… → 订阅安全」进入。每个文件独立设置，点击「保存设置」后立即对后续下载生效，无需发布 YAML。只有管理员可以调整规则和查看记录。默认允许下载，永久有效，不限 IP。
+
+| 设置 | 行为 |
+| --- | --- |
+| 允许订阅下载 | 关闭后暂停，重新打开可沿用原链接。暂停不删除文件。 |
+| 到期时间 | 按浏览器本地时区输入，服务器按绝对时间判断。清空可取消到期限制。 |
+| IP 白名单 | 每行一个 IPv4、IPv6 或 CIDR 网段，最多 100 条。填写后仅允许命中任一规则的来源。空列表不限制 IP。 |
+| 记录下载请求 | 默认保存最近 100 条匹配当前订阅的 GET/HEAD 请求，记录时间、脱敏 IP、方法和处理结果。关闭并保存会清空该文件的记录。 |
+| 重置订阅链接 | 单独确认后立即换成新的随机地址，旧链接失效。请重新复制链接到所有客户端。 |
+
+暂停、过期、IP 不符或启用白名单后无法识别来源均返回 404。链接失效无法撤回已经下载的文件。如果文件中的节点凭据已泄露，还需要更换节点凭据。只使用 HTTPS 或可信网络，关闭 CDN 对下载路径的缓存。
+
+**反向代理注意事项**　标准安装由 Nginx 覆盖 `X-Subdeck-IP`，采用 `$remote_addr` 作为来源。部署在 CDN 或其他代理后时，请先配置可信代理来源和真实 IP 解析，再启用白名单。切勿直接信任客户端提交的转发头，也不要将共享代理地址加入白名单。脱敏仅覆盖应用内的访问记录，不会清除代理或 CDN 的历史日志。
+
+**旧链接迁移**　仅适用于已接入 Subdeck 的原有链接。迁移前需将旧地址的 Nginx 精确匹配规则改为和 `/s/` 一样的反向代理，保留原路径，同时取消静态文件直出。确认链接索引及 `legacy.json` 映射正确后，在「订阅安全」中选择「迁移到随机链接」。普通安装不自动接管已有网站的静态路径。
 
 ## 维护和升级
 
@@ -130,6 +148,8 @@ npm ci
 npm run build
 npm run build:server
 npm test
+# Linux 下使用临时目录和 Unix 套接字验证订阅安全
+python3 deploy/test-access.py
 ```
 
 服务端产物位于 `.local/server/`。运行 `python3 deploy/package.py` 可在 `.local/release/` 中生成安装包、离线版和 SHA256SUMS。集成测试 `deploy/test-install.py` 仅用于隔离的测试机，可使用 `--ip 127.0.0.1 --allow-http`，或将 `subdeck.test` 解析到本机并使用该域名的自签证书执行首次安装。空目录首次运行测试后，执行升级，再用 `python3 deploy/test-install.py --after-upgrade` 检查持久化。

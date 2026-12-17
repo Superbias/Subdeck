@@ -1,4 +1,5 @@
 import { request } from './deploy/client.js'
+import { accessLabel, security } from './deploy/security-ui.js'
 import { nodeEditor } from './node-editor.js'
 import { titles, checkChains } from './protocols.js'
 import {
@@ -245,7 +246,7 @@ function render() {
       file
         ? `<div class="hero">${wave}<div class="title"><h1>${esc(file.name)}</h1><span id="status"></span>
     <span class="spacer"></span><div class="tools">${b('copy', 'link-2', '复制链接')}${b('history', 'history', '', '', '历史版本')}${b('more', 'ellipsis', '', '', '更多操作')}${b('save', 'cloud-upload', '保存并发布', 'primary')}</div></div>
-    <div class="metadata"><span>Mihomo</span><i></i>上次发布 ${stamp(file.when)}<i></i>${(new Blob([file.source]).size / 1024).toFixed(1)} KB</div></div>
+    <div class="metadata"><span>Mihomo</span><i></i>上次发布 ${stamp(file.when)}<i></i>${(new Blob([file.source]).size / 1024).toFixed(1)} KB${b('security', 'shield-check', accessLabel(file), 'access-btn', '订阅安全')}</div></div>
     <div class="workspace"><div class="bar"><div class="tabs">${tabs.map((n, i) => `<button data-act="section:${i}" class="${section === i && !raw ? 'active' : ''}">${n} ${i === 4 ? '' : '<small>' + fmt((data?.[keys[i]] || []).length) + '</small>'}</button>`).join('')}</div>
     <div class="seg">${b('visual', 'panels-top-left', '可视化', !raw ? 'chosen' : '')}${b('yaml', 'code-xml', 'YAML', raw ? 'chosen' : '')}</div></div>
     <div id="panel"></div></div>`
@@ -1154,10 +1155,27 @@ function act(a, i) {
     case 'new':
       guard(create)
       break
+    case 'security':
+      return security({
+        file,
+        esc,
+        b,
+        ic,
+        modal,
+        close,
+        toast,
+        request,
+        persist,
+        update() {
+          $('.access-btn').innerHTML = ic('shield-check') + accessLabel(file)
+          paint()
+        },
+      })
     case 'more':
       modal(
         file.name,
-        b('export', 'download', '下载当前 YAML', 'widebtn') +
+        b('security', 'shield-check', '订阅安全', 'widebtn') +
+          b('export', 'download', '下载当前 YAML', 'widebtn') +
           b('delete', 'trash-2', '删除订阅', 'widebtn danger'),
       )
       break
