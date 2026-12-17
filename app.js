@@ -58,7 +58,15 @@ import {
   CircleDot,
 } from 'lucide'
 import { stringify } from 'yaml'
-import { keys, blank, samples, parse, validate } from './model.js'
+import {
+  keys,
+  blank,
+  samples,
+  parse,
+  validate,
+  dynamicMembers,
+  withoutNode,
+} from './model.js'
 const icons = {
   FileCode,
   FilePlus2,
@@ -728,7 +736,7 @@ function entry(index) {
       throw Error('名称不能为空、重复或包含逗号')
     if (section === 1) {
       const members = fd.getAll('member')
-      if (!members.length && !model.use && !model['include-all'])
+      if (!members.length && !dynamicMembers(model))
         throw Error('请选择至少一个成员')
       updates.push({ p: ['proxies'], value: members })
     }
@@ -1327,8 +1335,21 @@ function act(a, i) {
       entry(i)
       break
     case 'remove': {
-      const obj = list()[i],
-        refs = section < 2 ? references(obj.name) : []
+      const obj = list()[i]
+      const groups = new Set()
+      const refs =
+        section < 2
+          ? references(obj.name).filter(([key, index, field]) => {
+              if (
+                section !== 0 ||
+                key !== 'proxy-groups' ||
+                field !== 'proxies'
+              )
+                return true
+              groups.add(data[key][index])
+              return false
+            })
+          : []
       if (refs.length) {
         modal(
           '暂时无法删除',
@@ -1349,12 +1370,22 @@ function act(a, i) {
         )
         break
       }
-      confirm(
+      const empty = [...groups].filter(
+        (g) => !dynamicMembers(g) && g.proxies.every((n) => n === obj.name),
+      )
+      const unlink = groups.size
+        ? `将同时从 ${groups.size} 个策略组中移除该节点。`
+        : ''
+      const warning = empty.length
+        ? `「${empty.map((g) => g.name).join('、')}」将变为空组，发布前请补充成员或删除空组。`
+        : ''
+      modal(
         '删除' + actions[section],
-        '从草稿移除 ' + (obj.name || obj) + '？',
+        hint('从草稿移除 ' + (obj.name || obj) + '？' + unlink + warning),
         '删除',
         () => {
-          doc.deleteIn([keys[section], i])
+          if (section === 0) doc = withoutNode(doc, data, i)
+          else doc.deleteIn([keys[section], i])
           commit('已删除')
         },
       )

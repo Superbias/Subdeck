@@ -1,5 +1,5 @@
 import { checkChains, verifyNode } from './protocols.js'
-import { parseDocument, stringify, isMap } from 'yaml'
+import { parseDocument, stringify, isMap, isAlias } from 'yaml'
 export const keys = ['proxies', 'proxy-groups', 'rules', 'listeners']
 export function node(type, i = 0) {
   const creds = {
@@ -218,6 +218,33 @@ export function parse(source) {
   }
   return { doc, data }
 }
+export function dynamicMembers(group) {
+  return (
+    group.use?.length ||
+    group['include-all'] ||
+    group['include-all-proxies'] ||
+    group['include-all-providers']
+  )
+}
+
+// Work on a clone so a failed YAML edit cannot partially unlink the node.
+export function withoutNode(doc, data, index) {
+  const next = doc.clone()
+  const name = data.proxies[index].name
+  for (const [i, group] of (data['proxy-groups'] || []).entries()) {
+    if (!group.proxies?.includes(name)) continue
+    const path = ['proxy-groups', i, 'proxies']
+    if (isAlias(next.getIn(path))) {
+      next.setIn(path, next.createNode(group.proxies.filter((n) => n !== name)))
+      continue
+    }
+    for (let j = group.proxies.length - 1; j >= 0; j--) {
+      if (group.proxies[j] === name) next.deleteIn([...path, j])
+    }
+  }
+  next.deleteIn(['proxies', index])
+  return next
+}
 export function validate(data) {
   for (const n of data.proxies || []) verifyNode(n)
   checkChains(data.proxies || [], data['proxy-groups'])
@@ -245,6 +272,8 @@ export function validate(data) {
       throw Error(r.name + ' 端口超出范围')
   }
   for (const g of data['proxy-groups'] || []) {
+    if (g.proxies?.length === 0 && !dynamicMembers(g))
+      throw Error('策略组「' + g.name + '」为空，请添加成员或删除该组后再发布')
     for (const n of g.proxies || [])
       if (!names.has(n))
         throw Error(g.name + ' 引用了不存在的节点或策略组 ' + n)

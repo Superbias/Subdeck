@@ -17,6 +17,25 @@ def submit():
 def fill(n,v):p.locator('dialog [name="'+n+'"]').fill(v)
 def choose(n,v):p.locator('dialog [name="'+n+'"]').select_option(v)
 def yaml():return p.locator('#node-yaml').input_value()
+click('yaml')
+fixture = """proxies:
+  - {name: HK, type: direct}
+proxy-groups:
+  - {name: A, type: select, proxies: [HK, DIRECT]}
+  - {name: B, type: select, proxies: [HK]}
+rules: ['MATCH,HK']
+"""
+p.locator('#source').fill(fixture)
+click('visual');click('remove:0')
+assert '暂时无法删除' in p.locator('dialog').inner_text()
+click('close');click('yaml')
+assert p.locator('#source').input_value()==fixture
+p.locator('#source').fill(fixture.replace('MATCH,HK','MATCH,A'))
+click('visual');click('remove:0')
+assert '2 个策略组' in p.locator('dialog').inner_text() and '空组' in p.locator('dialog').inner_text()
+click('close');click('remove:0');submit();click('yaml')
+assert 'HK' not in p.locator('#source').input_value()
+p.reload()
 click('new');fill('name','test');submit()
 click('add')
 allTypes=p.locator('.tile').evaluate_all('(els)=>els.map(e=>e.dataset.node.split(":")[1])')

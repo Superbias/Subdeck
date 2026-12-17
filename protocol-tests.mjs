@@ -2,7 +2,37 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { fromLink } from './share.js'
 import { checkChains, verifyNode, titles, groups, fresh } from './protocols.js'
-import { samples, parse, validate } from './model.js'
+import { samples, parse, validate, withoutNode } from './model.js'
+
+test('Deleting a node unlinks exact matches across groups without editing the original', () => {
+  const { doc, data } = parse(`proxies:
+  - {name: HK, type: direct}
+  - {name: HK2, type: direct}
+proxy-groups:
+  - {name: A, type: select, proxies: &members [HK, HK2, HK, DIRECT]}
+  - {name: B, type: fallback, proxies: *members}
+  - name: C
+    type: select
+    proxies:
+      - HK
+      - A # keep this comment
+  - {name: D, type: select, proxies: [HK], use: [remote]}
+rules: [ 'MATCH,C' ]
+`)
+  const updated = withoutNode(doc, data, 0).toString()
+  assert.match(updated, /keep this comment/)
+  const result = parse(updated).data
+  assert.deepEqual(
+    result['proxy-groups'].map((g) => g.proxies),
+    [['HK2', 'DIRECT'], ['HK2', 'DIRECT'], ['A'], []],
+  )
+  assert.deepEqual(result.rules, data.rules)
+  assert.equal(result.proxies[0].name, 'HK2')
+  assert.equal(doc.get('proxies').items.length, 2)
+  validate(result)
+  delete result['proxy-groups'][3].use
+  assert.throws(() => validate(result), /为空/)
+})
 
 test('27 entries have unique fields', () => {
   assert.equal(Object.keys(titles).length, 27)
