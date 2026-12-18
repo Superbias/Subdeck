@@ -140,6 +140,40 @@ move_member(1,'up');choose('type','fallback')
 assert members()==['DIRECT','HK']
 fill('v0','Ordered');submit()
 click('edit:1');assert members()==['DIRECT','HK']
+click('close')
+click('mobile');click('batch')
+p.get_by_role('checkbox', name='socks.yml').check()
+submit()
+fill('nodes','- {name: Batch A, type: direct}\n- {name: Batch B, type: direct}')
+p.locator('[name=group-0]').nth(0).check()
+p.locator('[name=group-0]').nth(1).check()
+p.locator('[name=group-1]').nth(0).check()
+submit()
+assert '预览批量变更' in p.locator('dialog').inner_text()
+assert p.locator('.batch-result').count()==2
+submit()
+click('mobile');click('open:1');click('yaml')
+assert 'Batch A' in p.locator('#source').input_value()
+click('mobile');click('open:0');click('section:1');click('batchGroups')
+choose('operation','remove')
+for name in ('Batch A','Batch B'):
+ p.get_by_role('checkbox',name=name,exact=True).check()
+p.locator('[name=group-0]').nth(0).check()
+p.locator('[name=group-0]').nth(1).check()
+assert p.locator('dialog .body').evaluate('(el)=>el.scrollWidth<=el.clientWidth')
+submit()
+assert p.locator('.batch-result').get_by_text('移除 Batch A、Batch B',exact=False).count()==2
+submit()
+click('mobile');click('batchPublish');submit()
+p.reload();click('section:1')
+for index in (0,1):
+ click('edit:'+str(index))
+ assert {'Batch A','Batch B'}.isdisjoint(members())
+ click('close')
+click('yaml')
+assert 'name: Batch A' in p.locator('#source').input_value()
+click('mobile');click('open:1');click('section:1');click('edit:0')
+assert members()[-2:]==['Batch A','Batch B']
 print('OK')
 assert not errors,errors
 br.close()

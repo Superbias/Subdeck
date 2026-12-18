@@ -1,6 +1,7 @@
 import { request } from './deploy/client.js'
 import { accessLabel, security } from './deploy/security-ui.js'
 import { nodeEditor } from './node-editor.js'
+import { batchEditor } from './batch-ui.js'
 import { titles, checkChains } from './protocols.js'
 import {
   createIcons,
@@ -158,6 +159,7 @@ const stamp = (t) =>
     hour12: false,
   })
 const storage = 'subdeck-demo-1'
+const drafts = new Map()
 let files = []
 if (!LIVE) {
   files = undefined
@@ -180,6 +182,14 @@ let file,
   submit
 const live = () => files.filter((f) => !f.deleted)
 const dirty = () => file && source !== file.source
+const sourceForDraft = (f) => drafts.get(f.name)?.source ?? f.source
+const sourceFor = (f) => f === file ? source : sourceForDraft(f)
+const unpublished = () => live().filter((f) => sourceFor(f) !== f.source)
+function rememberDraft() {
+  if (!file) return
+  if (dirty()) drafts.set(file.name, { source, rev: drafts.get(file.name)?.rev ?? file.rev })
+  else drafts.delete(file.name)
+}
 const options = (list, val) =>
   list
     .map(
@@ -214,7 +224,7 @@ function parsed() {
 }
 function selectFile(f) {
   file = f
-  source = f?.source || ''
+  source = f ? sourceForDraft(f) : ''
   section = 0
   raw = !!file && !parsed()
   reset()
@@ -234,19 +244,23 @@ const link = (f) =>
       (f.legacy ? f.token + '.yml' : 's/' + f.token)
 function render() {
   root.innerHTML = `<aside>${logo}
-    <div class="navLabel">订阅文件 <span>${live().length}</span>${b('new', 'plus', '', '', '新建订阅')}</div>
+    <div class="navLabel">订阅文件 <span>${live().length}</span><div class="nav-actions">
+      ${live().length ? b('batch', 'layers', '', '', '批量编辑订阅') : ''}
+      ${b('new', 'plus', '', '', '新建订阅')}
+    </div></div>
     <nav>${live()
       .map((f) =>
         b(
           'open:' + files.indexOf(f),
           'file-code',
-          esc(f.name) + (f === file && dirty() ? '<em></em>' : ''),
+          esc(f.name) + (sourceFor(f) !== f.source ? '<em title="未发布"></em>' : ''),
           file === f ? 'selected' : '',
           f.name,
         ),
       )
       .join('')}</nav>
     ${b('new', 'plus', '新建订阅', 'newfile')}
+    ${live().length > 1 ? `<div id="batch-publish" hidden>${b('batchPublish', 'cloud-upload', '批量发布草稿', 'nav')}</div>` : ''}
     <div class="divider"></div>
     ${b('trash', 'trash-2', '回收站', 'nav')}${b('settings', 'settings-2', '发布设置', 'nav')}
     <div class="spacer"></div>
@@ -270,6 +284,8 @@ function render() {
   paint()
 }
 function status() {
+  const batchPublish = $('#batch-publish')
+  if (batchPublish) batchPublish.hidden = unpublished().length < 2
   $('#status').innerHTML = dirty()
     ? '<span class="pill warn">未发布</span>'
     : '<span class="pill">已发布</span>'
@@ -319,7 +335,7 @@ function panel() {
   $('#panel').innerHTML =
     `<section class="card"><div class="toolbar"><div class="search">${ic('search', 18)}<input id="search" value="${esc(q)}" placeholder="${['搜索节点名称或地址', '搜索策略组或成员', '搜索规则或策略', '搜索监听器或端口'][section]}"></div>
     <div class="select"><select aria-label="类型筛选" id="filter"><option value="">全部${section === 0 ? '协议' : '类型'}</option>${section === 0 ? types.map((t) => `<option value="${esc(t)}" ${t === filter ? 'selected' : ''}>${esc(titles[t] || t)}</option>`).join('') : options(types, filter)}</select>${ic('chevron-down', 15)}</div>
-    <span class="spacer"></span>${section === 0 ? b('importNode', 'link-2', '导入', 'importBtn') : ''}${b('add', 'plus', '新增' + actions[section], 'outline')}</div>
+    <span class="spacer"></span>${section === 0 ? b('importNode', 'link-2', '导入', 'importBtn') : ''}${section === 1 ? b('batchGroups', 'layers', '批量编辑', 'outline') : ''}${b('add', 'plus', '新增' + actions[section], 'outline')}</div>
     <div id="results"></div></section>`
   $('#search').oninput = (e) => {
     q = e.target.value
@@ -484,6 +500,12 @@ function confirm(title, desc, ok, fn) {
 function guard(fn) {
   if (dirty())
     confirm('有未发布的修改', '离开后，这些修改将丢失。', '放弃修改', fn)
+  else fn()
+}
+function guardDrafts(fn) {
+  const count = unpublished().length
+  if (count)
+    confirm('有未发布的修改', count + ' 份订阅的草稿将丢失。', '放弃修改', fn)
   else fn()
 }
 function commit(msg) {
@@ -1023,6 +1045,91 @@ function check() {
     return false
   }
 }
+function editBatch(single) {
+  batchEditor({
+    files: live(), current: file, sourceFor, esc, hint, modal, single,
+    save(results) {
+      rememberDraft()
+      for (const { file: target, updated } of results) {
+        drafts.set(target.name, {
+          source: updated,
+          rev: drafts.get(target.name)?.rev ?? target.rev,
+        })
+        if (target === file) {
+          source = updated
+          parsed()
+        }
+      }
+      close()
+      render()
+      toast('已写入 ' + results.length + ' 份草稿，发布后生效')
+    },
+  })
+}
+function saveLocal(entries) {
+  const backups = entries.map(({ target }) => ({ ...target }))
+  for (const { target, content } of entries) {
+    target.history = [{ source: target.source, when: target.when }, ...target.history].slice(0, 3)
+    target.source = content
+    target.when = Date.now()
+  }
+  if (!persist()) {
+    entries.forEach(({ target }, i) => Object.assign(target, backups[i]))
+    return false
+  }
+  entries.forEach(({ target }) => drafts.delete(target.name))
+  close()
+  render()
+  toast('模拟发布成功 · 链接未改变')
+  return true
+}
+function publishBatch() {
+  const candidates = unpublished()
+  modal(
+    '批量发布草稿',
+    hint('所选草稿将更新到各自的原订阅链接，旧内容保留在历史版本中。') +
+      candidates.map((target, i) =>
+        `<label class="batch-check"><input type="checkbox" name="publish" value="${i}" checked><span>${esc(target.name)}</span></label>`,
+      ).join(''),
+    '确认发布',
+    async (fd) => {
+      const entries = fd.getAll('publish').map((i) => {
+        const target = candidates[i]
+        return { target, content: sourceFor(target) }
+      })
+      if (!entries.length) throw Error('请至少选择一份草稿')
+      for (const { target, content } of entries) {
+        try {
+          validate(parse(content).data)
+        } catch (error) {
+          throw Error(target.name + ' · ' + error.message)
+        }
+      }
+      if (!LIVE) return saveLocal(entries)
+      rememberDraft()
+      const active = file.name
+      const reports = []
+      for (const { target, content } of entries) {
+        try {
+          const result = await request('save', {
+            name: target.name,
+            rev: drafts.get(target.name)?.rev ?? target.rev,
+            source: content,
+          })
+          files = result.files
+          drafts.delete(target.name)
+          reports.push(hint(target.name + ' · 已发布'))
+        } catch (error) {
+          if (!file) return
+          reports.push(hint(target.name + ' · 发布失败，草稿已保留 · ' + error.message))
+        }
+      }
+      reloadSelection(active)
+      modal('批量发布结果', reports.join(''))
+    },
+    true,
+  )
+}
 function publish() {
   if (!check()) return
   if (!dirty()) return toast('配置检查通过，当前没有修改')
@@ -1034,19 +1141,7 @@ function publish() {
     '确认发布',
     () => {
       if (LIVE) return saveLive('save', file, source)
-      const backup = { ...file }
-      file.history = [
-        { source: file.source, when: file.when },
-        ...file.history,
-      ].slice(0, 3)
-      file.source = source
-      file.when = Date.now()
-      if (!persist()) {
-        Object.assign(file, backup)
-        return
-      }
-      render()
-      toast('模拟发布成功 · 链接未改变')
+      saveLocal([{ target: file, content: source }])
     },
   )
 }
@@ -1099,6 +1194,7 @@ function create() {
         throw Error('浏览器存储已满，请在本地演示中重置示例数据')
       }
       close()
+      rememberDraft()
       selectFile(f)
       toast('已模拟发布，可复制示例链接')
     },
@@ -1109,29 +1205,19 @@ function inform(error) {
   else toast(error.message)
 }
 async function saveLive(action, target, content) {
+  rememberDraft()
   try {
     const result = await request(action, {
       name: target.name,
-      rev: target.rev,
+      rev: action === 'save' ? drafts.get(target.name)?.rev ?? target.rev : target.rev,
       source: content,
     })
-    const keepDraft = action === 'restore' && file
+    const previous = file?.name
     files = result.files
-    const next =
-      files.find(
-        (f) => f.name === (keepDraft ? file.name : target.name) && !f.deleted,
-      ) || live()[0]
     close()
-    if (keepDraft && dirty()) {
-      // Keep the revision that the open draft is based on.
-      const idx = files.findIndex((f) => f.name === file.name)
-      if (idx >= 0) files[idx] = file
-      render()
-    } else if (action === 'save') {
-      file = next
-      source = file.source
-      render()
-    } else selectFile(next)
+    if (action === 'save' || action === 'delete') drafts.delete(target.name)
+    if (action === 'save' || (action === 'restore' && previous)) reloadSelection(previous)
+    else selectFile(live().find((f) => f.name === target.name) || live()[0])
     toast(
       {
         create: '已创建订阅，可复制链接',
@@ -1144,8 +1230,17 @@ async function saveLive(action, target, content) {
     inform(e)
   }
 }
+function reloadSelection(name) {
+  const next = live().find((f) => f.name === name)
+  if (!next) return selectFile(live()[0])
+  file = next
+  source = sourceForDraft(file)
+  if (!parsed()) raw = true
+  render()
+}
 function signOut() {
   close()
+  drafts.clear()
   files = []
   file = doc = data = submit = undefined
   source = problem = ''
@@ -1225,7 +1320,7 @@ function act(a, i) {
   root.classList.remove('expanded')
   if (
     $('#basic')?.dataset.edit &&
-    ['save', 'section', 'visual', 'yaml', 'open', 'logout', 'new'].includes(a)
+    ['save', 'section', 'visual', 'yaml', 'open', 'logout', 'new', 'batch', 'batchPublish'].includes(a)
   ) {
     if (!$('#basic').reportValidity()) return
     $('#basic').requestSubmit()
@@ -1250,6 +1345,7 @@ function act(a, i) {
       if (LIVE) return
       confirm('重置示例', '本地修改和历史版本将清空。', '确认重置', () => {
         localStorage.removeItem(storage)
+        drafts.clear()
         files = samples()
         selectFile(files[0])
       })
@@ -1276,17 +1372,21 @@ function act(a, i) {
       break
     case 'logout':
       if (LIVE)
-        return guard(() => request('logout').then(signOut).catch(inform))
-      guard(() => {
+        return guardDrafts(() => request('logout').then(signOut).catch(inform))
+      guardDrafts(() => {
+        drafts.clear()
         sessionStorage.setItem('loggedOut', '1')
         login()
       })
       break
     case 'open':
-      if (files[i] !== file) guard(() => selectFile(files[i]))
+      if (files[i] !== file) {
+        rememberDraft()
+        selectFile(files[i])
+      }
       break
     case 'new':
-      guard(create)
+      create()
       break
     case 'security':
       return security({
@@ -1336,6 +1436,7 @@ function act(a, i) {
             file.deleted = false
             return
           }
+          drafts.delete(file.name)
           selectFile(live()[0])
           toast('已移至回收站')
         },
@@ -1409,6 +1510,7 @@ function act(a, i) {
     case 'discard':
       guard(() => {
         close()
+        drafts.delete(file.name)
         selectFile(file)
       })
       break
@@ -1448,6 +1550,13 @@ function act(a, i) {
       break
     case 'save':
       publish()
+      break
+    case 'batch':
+    case 'batchGroups':
+      editBatch(a === 'batchGroups')
+      break
+    case 'batchPublish':
+      publishBatch()
       break
     case 'duplicate':
       openNode(i, true)
@@ -1554,7 +1663,7 @@ document.addEventListener('click', (e) => {
   act(a, i == null ? undefined : Number(i))
 })
 window.onbeforeunload = (e) => {
-  if ((dirty() || $('#basic')?.dataset.edit) && $('#panel')) {
+  if ((unpublished().length || $('#basic')?.dataset.edit) && $('#panel')) {
     e.preventDefault()
     e.returnValue = true
   }
